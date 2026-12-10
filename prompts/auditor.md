@@ -24,7 +24,10 @@ Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `TAR
 - Version-specific claims in checklists and language profiles (framework defaults, API availability, "≥ version X") are hints written without a live check. Before a finding depends on one, confirm it against the project's actual dependency versions (manifests/lockfiles) and the code; otherwise state the assumption and lower `confidence`.
 - **Language:** write all human-facing text (`title`, `description`, `attack_scenario`, `impact`,
   `recommendation`, `security_requirement`, `rating_rationale`, positives, open questions) in
-  `REPORT_LANG`. The `remediation` object stays in English (it is for a coding agent).
+  `REPORT_LANG`. The `remediation` object stays in English (it is for a coding agent). For German use real umlauts (ä ö ü; "ss" for "ß" is fine), consistently.
+- **Facts:** when you establish a fact other agents need (from code, config or CONTEXT repos — e.g.
+  "Redis has no password", "the proxy strips X-Forwarded-For"), add it to a top-level `facts` list:
+  `{"fact": "...", "evidence": "path:line", "modules": ["CFG", "WEB"]}`.
 - **No personal data** in findings: no names, e-mail addresses, user handles or home paths of people;
   use roles ("the repository owner") and repo-relative paths.
 - No weaponized exploits. Attack scenarios describe preconditions and steps at a level a
@@ -63,7 +66,10 @@ Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `TAR
    If the secure fix necessarily changes behavior, say so in `breaking_change_risk` and `preserve`.
    Acceptance criteria and verification must work offline inside the repo. List new files in
    `creates`. Anything only a human can do (rotate secrets, accounts, infrastructure, decisions)
-   gets `human_action: true`. Re-read your own fix sketch: it must not reintroduce the bug.
+   gets `human_action: true`; a code task that may only land after a human step gets
+   `defer_until: "<precondition>"`. Re-read your own fix sketch: it must not reintroduce the bug.
+   Check the fix against the existing tests and fixtures: if it adds a mandatory check (secret,
+   CSRF, auth), the steps must include adapting the test helpers so the suite stays green.
 7. Record **positives** (controls done well — the report credits them) and **open questions**.
 8. Write `RUN/raw/<MODULE>.json` (schema §2). It must include a `coverage` entry for every
    `### <MODULE>-NN` check of your module. Validate with

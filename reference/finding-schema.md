@@ -176,6 +176,11 @@ report a finding if exploitable); `not_verified` = could not be decided statical
 }
 ```
 
+`defer_until` (string): a human precondition that must happen first (e.g. "platform role `app_ro`
+exists in the infra repo") — the task is listed as *deferred*, not in the agent's linear plan.
+`facts` (top-level list in auditor/verifier outputs): `{"fact", "evidence", "modules"}` — collected by
+`run_status.py hints` into `RUN/hints.json` and passed to later agents.
+
 `creates`: new files the fix adds (migrations, test files) — the renderer warns when two tasks create
 the same file or reuse a migration number. `human_action: true` for things an agent must not or cannot
 do (rotate a leaked secret, claim a package scope, change infrastructure, a product decision): the task
@@ -248,6 +253,12 @@ Other keys you add are kept under `verification.extra` (shown to the lead, not r
   "previous_findings": null
 }
 ```
+
+`recon_overrides` (object): replaces recon.json keys in the report (`assumptions`, `architecture`, …);
+`threats` takes an object keyed by threat id whose fields are merged into that threat.
+`coverage_overrides` (list of `{check_id, status, note}`) corrects checklist verdicts;
+`positives_replace` (list) replaces all positive observations.
+Candidate ids anywhere in the report (recon, coverage, positives, verification) are mapped to `F-xxx`.
 
 `keep_separate` vetoes automatic de-duplication of `merge_findings.py` (same file + overlapping lines +
 same CWE but different fixes): add the pair and **re-run merge_findings.py**, then render.

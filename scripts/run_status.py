@@ -4,6 +4,7 @@
   python3 run_status.py init  <target> [--resume]   create (or with --resume: reuse latest) run dir, print paths
   python3 run_status.py check <run_dir>             validate outputs of every phase, coverage completeness, next step
   python3 run_status.py modules <run_dir>           list modules to audit (catalog x recon applicability) as JSON
+  python3 run_status.py hints <run_dir>             collect "[for MODULE]" hints and established facts -> RUN/hints.json
 
 Stdlib only.
 """
@@ -151,6 +152,37 @@ def cmd_check(run):
     return 0
 
 
+def cmd_hints(run):
+    """Collect cross-module hints ("[for XSS] ...") and verified facts from all raw outputs."""
+    import re
+    run = Path(run)
+    hints, facts = {}, []
+    for p in sorted((run / "raw").glob("*.json")):
+        d = load_json(p, {}, warn=False) or {}
+        src = p.stem
+        for q in as_list(d.get("open_questions")):
+            m = re.match(r"\s*\[for\s+([A-Z][A-Z0-9]{1,7})\]\s*(.+)", str(q))
+            if m:
+                hints.setdefault(m.group(1), []).append("%s (from %s)" % (m.group(2), src))
+        for f in as_list(d.get("facts")):
+            facts.append(dict(f, source_agent=src) if isinstance(f, dict) else {"fact": str(f), "source_agent": src})
+        for r in as_list(d.get("results")):
+            for f in as_list(r.get("facts")):
+                facts.append(dict(f, source_agent=src) if isinstance(f, dict) else {"fact": str(f), "source_agent": src})
+    out = {"hints": hints, "facts": facts}
+    (run / "hints.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+    for mod, hs in sorted(hints.items()):
+        print("%s:" % mod)
+        for h in hs:
+            print("  - " + h)
+    if facts:
+        print("FACTS (pass to every later agent):")
+        for f in facts:
+            print("  - %s [%s]" % (f.get("fact"), f.get("evidence") or f.get("source_agent")))
+    print("Wrote %s" % (run / "hints.json"))
+    return 0
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -162,6 +194,8 @@ def main():
         return cmd_check(arg)
     if cmd == "modules":
         return cmd_modules(arg)
+    if cmd == "hints":
+        return cmd_hints(arg)
     print(__doc__)
     return 2
 

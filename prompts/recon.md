@@ -41,6 +41,9 @@ Parameters (given in your task message): `TARGET` (project root), `RUN` (run dir
    subgraphs), threat agents, STRIDE per element. Produce 10–40 threats in the course format,
    each with `assessment` naming which checklist module(s) must examine it. Include threats you
    judge "not a vulnerability" with justification.
+6b. **Related repositories** — if code/config references infrastructure or platform repos that
+   likely exist next to TARGET (deployment templates, reverse proxy, DB roles), list existing local
+   paths in `suggested_context` with a reason. Do not read them unless they are in CONTEXT.
 7. **Module applicability** — list *every* module in `SKILL/checklists/*.md` (skip files starting
    with `_`) plus `TARGET/.security-audit/checks/*.md` if present: `applicable` true/false with a
    one-line reason. Only mark `false` with clear evidence (e.g. MEM for pure JVM code, MOB without

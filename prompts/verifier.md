@@ -35,7 +35,10 @@ proxy headers, cookie settings, backups) and `HINTS` (notes from other agents fo
 7. **Corrections** — if part of the auditor's premise is wrong but the finding survives (or you
    reject a sub-claim), put corrected `title`/`description`/`attack_scenario`/`impact`/`remediation`
    text into `corrections` (schema §3, written in `REPORT_LANG`, remediation in English). Otherwise
-   the auditor's wrong text ends up in the report.
+   the auditor's wrong text ends up in the report. **If the fix approach changes, correct all of
+   them together**: `description`, `recommendation`, `remediation.steps` *and* `remediation.code_example`
+   (and `defense_in_depth`) must describe the same fix — the merge warns about partial corrections.
+   Write `reasoning` in `REPORT_LANG` too. Put facts other agents need into a `facts` list on the result.
 8. **Fix review** — is the proposed remediation correct, complete (all instances — grep for the
    same pattern elsewhere and add `additional_locations`), idiomatic for this project, and does
    it preserve legitimate behavior? Put corrections in `remediation_notes` (concise, actionable).

@@ -25,7 +25,7 @@ CORRECTABLE = {"title", "description", "attack_scenario", "impact", "recommendat
                "evidence", "locations", "remediation", "security_requirement", "references", "threat_agent"}
 KNOWN_VERIFIER_KEYS = {"id", "verdict", "reasoning", "duplicate_of", "likelihood", "impact_rating", "cvss_vector",
                        "owasp_rr", "severity", "severity_override", "confidence", "rating_rationale",
-                       "additional_locations", "remediation_notes", "corrections"}
+                       "additional_locations", "remediation_notes", "corrections", "facts"}
 COVERAGE_RANK = {"fail": 0, "partial": 1, "not_verified": 2, "pass": 3, "na": 4}
 
 
@@ -228,6 +228,9 @@ def main():
                     nf.setdefault("notes", []).append("verifier corrected '%s'" % key)
                 else:
                     warnings.append("%s: verifier correction for unsupported field '%s' ignored" % (fid, key))
+            if corr and ("remediation" in corr) != any(k in corr for k in ("recommendation", "description")):
+                warnings.append("%s: verifier corrected only part of the text (%s) - description, recommendation and "
+                                "remediation/code_example must describe the same fix" % (fid, ", ".join(sorted(corr))))
             extra = {k: val for k, val in v.items() if k not in KNOWN_VERIFIER_KEYS}
             if extra:
                 nf["verification"]["extra"] = extra

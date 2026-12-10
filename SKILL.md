@@ -41,9 +41,10 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
   your turn with a one-line status while waiting). Never assume an agent's result — check the file.
 - Every auditor/verifier also gets `REPORT_LANG` and, if configured, `CONTEXT` (read-only paths of
   related repos from config `context_paths` or the `context=` argument, e.g. infrastructure).
-- **Cross-module hints:** after the audit waves collect every `open_questions` entry of the form
-  `[for <MODULE>] …` from `raw/*.json` and pass them as `HINTS` to that module's verifier (and to
-  the lead). Relay important facts a verifier established (e.g. "Redis has no password") the same way.
+- **Cross-module hints & facts:** after each wave run `python3 <SKILL>/scripts/run_status.py hints <RUN>`
+  (writes `RUN/hints.json` from `[for <MODULE>]` questions and `facts` lists). Pass the module's hints
+  and **all** facts as `HINTS` to every agent started afterwards (verifiers, lead, QA). When agents
+  start staggered, re-run it before each start.
 - Agents reply with short summaries; findings live in files. Don't read raw files in full into
   your own context unless needed to resolve a problem.
 
@@ -54,7 +55,7 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
    `pdf` renders a PDF; `resume` continues the latest run directory; `context=<path>[,<path>]`
    adds read-only related repositories (infrastructure, platform) the agents may consult.
 2. `python3 <SKILL>/scripts/run_status.py init <TARGET> [--resume]` → JSON with RUN, previous run,
-   project config, gitignore state. If `<TARGET>/.security-audit/config.json` exists, read it
+   project config, gitignore state (exit code 0; `"gitignored": false` is information, not an error). If `<TARGET>/.security-audit/config.json` exists, read it
    (report language, classification, excludes, accepted risks, notes for agents).
 3. `python3 <SKILL>/scripts/inventory.py <TARGET> --out <RUN>/inventory.json [--exclude <glob> ...]`
    (excludes from config). Tell the user in 3–4 lines: target, languages, size, run directory,
@@ -69,6 +70,8 @@ PARTITION_HINT (the inventory size class). Then:
   Apply `modules=`/`skip=`. If the recon marked a module not applicable but you see doubt
   (e.g. some native code exists), keep it applicable. CFG and DESIGN always run.
 - Show the user a 4–6 line recon summary (stack, entry points, threats, modules to run).
+- If recon lists `suggested_context` repos that are not yet in CONTEXT, ask the user once whether
+  agents may read them (read-only); add the accepted ones to CONTEXT.
 
 ## Phase 2 — Domain audits (1 auditor per module, parallel)
 For each applicable module spawn an auditor (role `prompts/auditor.md`) with:
@@ -115,7 +118,11 @@ coverage empty) to RUN/raw/CHAIN.json." Then verify CHAIN.json like any module.
 Read the renderer's warnings; fix the cause (usually in consolidation.json) and re-render.
 Finally run `run_status.py check <RUN>` once more.
 
-**Mandatory QA:** spawn one agent to read `report.md` and `remediation-tasks.md` end to end and
+**Mandatory QA — two rounds by default** (role `prompts/qa.md`, parameters RUN, SKILL, TARGET, ROUND,
+REPORT_LANG, CONTEXT, PREVIOUS_QA). The QA agent writes `RUN/qa-<N>.md`; then re-run the lead with
+`QA=<that file>` (it fixes via consolidation.json), re-merge if `keep_separate` changed, re-render,
+and run QA round 2. A third round only if round 2 still finds blockers. Summary of what QA checks:
+spawn one agent to read `report.md` and `remediation-tasks.md` end to end and
 check: contradictions between findings and verifier verdicts (refuted premises still in the text),
 mixed report language, stale statements, personal data, tasks that are circular, create the same
 file/migration twice, contradict a prerequisite, reintroduce the bug in the fix sketch, need

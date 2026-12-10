@@ -75,7 +75,7 @@ L = {
         "prereq": "Shared prerequisites", "no_findings": "No findings in this category.",
         "verdict": "Verdict", "page": "Page",
         "matrix_caption": "Rows: likelihood of a successful attack - columns: impact (NIST 800-30, course matrix).",
-        "risk_level": "Risk level", "principles": "Security principles violated", "found_by_verifier": "found during verification",
+        "not_confirmed": "not confirmed (no verified finding)", "risk_level": "Risk level", "principles": "Security principles violated", "found_by_verifier": "found during verification",
         "kingdom": "Kingdom (7+1 Kingdoms)", "defect_type": "Defect type",
         "bug": "Security bug (implementation)", "flaw": "Security design flaw",
         "sec_req": "Security requirement", "treatment": "Risk treatment",
@@ -179,7 +179,7 @@ L = {
         "prereq": "Gemeinsame Voraussetzungen", "no_findings": "Keine Befunde in dieser Kategorie.",
         "verdict": "Urteil", "page": "Seite",
         "matrix_caption": "Zeilen: Eintrittswahrscheinlichkeit eines erfolgreichen Angriffs - Spalten: Schadensausmass (NIST 800-30, Kursmatrix).",
-        "risk_level": "Risikostufe", "principles": "Verletzte Sicherheitsprinzipien", "found_by_verifier": "bei der Verifikation gefunden",
+        "not_confirmed": "nicht bestätigt (kein verifizierter Befund)", "risk_level": "Risikostufe", "principles": "Verletzte Sicherheitsprinzipien", "found_by_verifier": "bei der Verifikation gefunden",
         "kingdom": "Kingdom (7+1 Kingdoms)", "defect_type": "Defekttyp",
         "bug": "Security Bug (Implementierung)", "flaw": "Security Design Flaw (Entwurf)",
         "sec_req": "Sicherheitsanforderung", "treatment": "Risikobehandlung",
@@ -666,6 +666,15 @@ footer.doc{margin-top:40px;font-size:8.5pt;color:var(--muted);border-top:1px sol
 """
 
 
+def threat_assessment(th):
+    a = (th.get("assessment") or "").strip()
+    if not a or a.lower().startswith("not a vuln"):
+        return t("not_vuln")
+    if a.lower().startswith("vulnerability?") or a.lower().startswith("vulnerability"):
+        return t("not_confirmed")   # recon suspicion that no verified finding materialized
+    return a
+
+
 def threat_findings(ctx):
     """threat id -> final finding ids (findings reference threats via 'threat_ids')."""
     out = {}
@@ -697,10 +706,14 @@ def matrix_html(rated):
 _CAND_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,7}-\d{3})\b")
 
 
+_SELFREF_RE = re.compile(r"\b(F-\d{3})((?:\s*(?:/|,|und|and)\s*\1\b)+)")
+
+
 def remap_ids(value, id_map):
     """Replace candidate ids (INJ-001) in free text by final report ids (F-003)."""
     if isinstance(value, str):
-        return _CAND_RE.sub(lambda m: id_map.get(m.group(1), m.group(1)), value)
+        out = _CAND_RE.sub(lambda m: id_map.get(m.group(1), m.group(1)), value)
+        return _SELFREF_RE.sub(r"\1", out)
     if isinstance(value, list):
         return [remap_ids(v, id_map) for v in value]
     if isinstance(value, dict):
@@ -885,7 +898,7 @@ def render_html(ctx):
             esc(t("threats")), t("element"), t("description"), t("benefit"), t("existing_controls"), t("vulnerability")))
         for th in threats:
             fids = thmap.get(th.get("id"), [])
-            vuln = " ".join('<a href="#%s">%s</a>' % (x, x) for x in fids) if fids else esc(th.get("assessment") or t("not_vuln"))
+            vuln = " ".join('<a href="#%s">%s</a>' % (x, x) for x in fids) if fids else esc(threat_assessment(th))
             w('<tr><td class="nowrap">%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
                 esc(th.get("id", "")), esc(th.get("element", "")), esc(th.get("stride", "")),
                 esc(th.get("description") or th.get("threat", "")), esc(th.get("benefit_for_attacker", "")),
@@ -1172,7 +1185,7 @@ def render_md(ctx):
                 md_escape_cell(th.get("id")), md_escape_cell(th.get("element")), md_escape_cell(th.get("stride")),
                 md_escape_cell(th.get("description") or th.get("threat")), md_escape_cell(th.get("benefit_for_attacker")),
                 md_escape_cell(th.get("existing_controls") or th.get("mitigation_observed")),
-                ", ".join(fids) if fids else md_escape_cell(th.get("assessment") or t("not_vuln"))))
+                ", ".join(fids) if fids else md_escape_cell(threat_assessment(th))))
         w("")
 
     w("## 5. %s\n" % t("findings_overview"))
@@ -1316,7 +1329,8 @@ def render_tasks(ctx):
     conv = recon.get("conventions") or {}
     open_f = [f for f in findings if f.get("status") != "accepted"]
     human = [f for f in open_f if (f.get("remediation") or {}).get("human_action")]
-    open_f = [f for f in open_f if f not in human]
+    deferred = [f for f in open_f if f not in human and (f.get("remediation") or {}).get("defer_until")]
+    open_f = [f for f in open_f if f not in human and f not in deferred]
     main = [f for f in open_f if f["severity"] != "info"]
     info = [f for f in open_f if f["severity"] == "info"]
     task_id = {f["id"]: "TASK-%s" % f["id"][2:] for f in open_f}
@@ -1338,6 +1352,39 @@ def render_tasks(ctx):
         if f["id"] not in order:
             order.append(f["id"])
     fmap = {f["id"]: f for f in findings}
+    warns = ctx.setdefault("warnings", [])
+    # dependencies must come first: stable topological reorder (cycles are reported elsewhere)
+    alldeps = {i: [d for d in set(as_list(deps.get(i))) | set(as_list((fmap[i].get("remediation") or {}).get("depends_on")))
+                   if d in task_id and d != i] for i in order}
+    placed, out, guard = set(), [], 0
+    pending = list(order)
+    while pending and guard < 10000:
+        guard += 1
+        for i in pending:
+            if all(d in placed for d in alldeps[i]) or guard > 5000:
+                out.append(i)
+                placed.add(i)
+                pending.remove(i)
+                break
+        else:
+            out.extend(pending)
+            break
+    if out != order:
+        warns.append("remediation plan: task order adjusted so that dependencies come first")
+    order = out
+    # parallel groups must be file-disjoint
+    by_group = {}
+    for i in order:
+        if groups.get(i):
+            files = {l.get("file") for l in fmap[i].get("locations", []) if l.get("file")} | {norm_path(str(c)) for c in as_list((fmap[i].get("remediation") or {}).get("creates"))}
+            by_group.setdefault(groups[i], []).append((i, files))
+    for g, members in by_group.items():
+        for a in range(len(members)):
+            for b in range(a + 1, len(members)):
+                common = members[a][1] & members[b][1]
+                if common:
+                    warns.append("remediation plan: parallel group %s not file-disjoint: %s and %s both touch %s" % (
+                        g, members[a][0], members[b][0], ", ".join(sorted(common))[:120]))
 
     o = []
     w = o.append
@@ -1348,6 +1395,7 @@ def render_tasks(ctx):
     w("| Commit audited | `%s` (%s) |" % (meta.get("commit") or "-", meta.get("branch") or "-"))
     w("| Human report | `report.md` / `report.html` (same directory) |")
     w("| Open tasks | %d (%s) + %d optional hardening |" % (len(main), ", ".join("%s %d" % (s, sum(1 for f in main if f["severity"] == s)) for s in SEVERITIES[:4] if any(f["severity"] == s for f in main)) or "none", len(info)))
+    w("| Human actions / deferred | %d / %d (not for the agent, see end of file) |" % (len(human), len(deferred)))
     w("")
     w("## How to use this file\n")
     w("You are a coding agent. Your job is to **close the security vulnerabilities listed below without changing the intended functionality** of the software. Read sections 0-3 completely before touching code. Then work through section 4 in the order given by the execution plan (section 3). Tasks in the same `parallel_group` touch disjoint files and may be handled by parallel agents; everything else is sequential.\n")
@@ -1496,6 +1544,14 @@ def render_tasks(ctx):
         if f.get("references"):
             w("**References.** %s\n" % " · ".join(as_list(f["references"])[:5]))
         w("---\n")
+    if deferred:
+        w("## Deferred tasks (blocked by a human precondition)\n")
+        w("Do **not** implement these on the main line until the precondition is met; then treat them like normal tasks (they keep their finding id).\n")
+        for f in deferred:
+            rem = f.get("remediation") or {}
+            w("- **%s** (%s, %s) - waiting for: %s. Steps: %s" % (f["id"], f["severity"], f["title"], rem.get("defer_until"),
+                                                               " ".join(map(str, as_list(rem.get("steps")))) or rem.get("summary", "")))
+        w("")
     if human:
         w("## Human actions (not for the agent)\n")
         w("These need a person (credentials, accounts, infrastructure, legal/product decisions). Do not attempt them; list them in the completion log.\n")
@@ -1507,6 +1563,10 @@ def render_tasks(ctx):
     w("| Task | Status | Commit | Notes |\n|---|---|---|---|")
     for fid in order:
         w("| %s | open | | |" % task_id[fid])
+    for f in deferred:
+        w("| %s (deferred) | blocked | | %s |" % (f["id"], md_escape_cell((f.get("remediation") or {}).get("defer_until"))))
+    for f in human:
+        w("| %s (human) | open | | |" % f["id"])
     w("")
     w("Final build/test result: _(fill in)_\n")
     return "\n".join(o)
@@ -1596,7 +1656,24 @@ def main():
     if (target / ".security-audit" / "checks").is_dir():
         extra.append(str(target / ".security-audit" / "checks"))
     catalog = load_catalog(extra)
-    coverage_modules = build_coverage(catalog, cands.get("coverage") or {}, recon, findings)
+    # lead corrections of recon/threat model, coverage and positives
+    ro = cons.get("recon_overrides") or {}
+    for k, val in ro.items():
+        if k == "threats" and isinstance(val, dict):
+            for th in as_list(recon.get("threats")):
+                th.update(val.get(th.get("id"), {}))
+        else:
+            recon[k] = val
+    recon = remap_ids(recon, id_map)
+    cov = dict(cands.get("coverage") or {})
+    for co in as_list(cons.get("coverage_overrides")):
+        if co.get("check_id"):
+            cov[co["check_id"]] = dict(cov.get(co["check_id"], {}), **co)
+    cov = {k: remap_ids(v, id_map) for k, v in cov.items()}
+    positives = as_list(cons["positives_replace"]) if "positives_replace" in cons else as_list(cands.get("positives")) + as_list(cons.get("positives"))
+    positives = remap_ids(positives, id_map)
+    rejected = remap_ids(rejected, id_map)
+    coverage_modules = build_coverage(catalog, cov, recon, findings)
     git = inv.get("git") or {}
     meta = {
         "project": cons.get("project_display_name") or config.get("project_name") or inv.get("project_name") or target.name,
@@ -1622,7 +1699,7 @@ def main():
     ctx = {
         "inventory": inv, "recon": recon, "findings": findings, "consolidation": cons, "comparison": comparison,
         "meta": meta, "plan": plan, "coverage_modules": coverage_modules, "rejected": rejected,
-        "positives": as_list(cands.get("positives")) + as_list(cons.get("positives")),
+        "positives": positives,
         "open_questions": oq, "overall_risk": orisk,
         "rating_note": RATING_NOTE[LANG], "owasp_note": OWASP_NOTE[LANG],
     }
@@ -1646,7 +1723,7 @@ def main():
     if args.pdf:
         pdf, err = try_pdf(run / "report.html")
         print("PDF: %s" % (pdf if pdf else "skipped (%s)" % err))
-    for wmsg in warnings:
+    for wmsg in warnings + ctx.get("warnings", []):
         print("WARN: " + wmsg)
     return 0
 

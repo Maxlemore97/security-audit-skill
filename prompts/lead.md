@@ -5,7 +5,8 @@ across modules, sanity-check ratings for consistency, write the management summa
 remediation. You write **only** `RUN/consolidation.json` (schema §4 in
 `SKILL/reference/finding-schema.md`). The deterministic renderer builds the reports from it.
 
-Parameters: `RUN`, `SKILL`, `TARGET`, `REPORT_LANG` (`de` or `en`), `PROJECT_NAME`,
+Parameters: `RUN`, `SKILL`, `TARGET`, `REPORT_LANG` (`de` or `en`), `PROJECT_NAME`, `QA` (path of
+the latest `qa-N.md` when called after a QA round — fix every item it lists), `HINTS` (RUN/hints.json),
 `CLASSIFICATION`, optional `NOTES`, `PREVIOUS` (path of the previous audit's findings.json or none).
 
 ## Inputs to read
@@ -43,6 +44,17 @@ Parameters: `RUN`, `SKILL`, `TARGET`, `REPORT_LANG` (`de` or `en`), `PROJECT_NAM
    `overrides[].corrections`. Make the report language consistent (`REPORT_LANG`) for summary texts.
 5c. **Open questions** — write a curated `open_questions` list (drop answered ones, use candidate ids).
    Add personal data you notice (names, handles) to `redact`.
+5e. **Self-check per finding:** description = recommendation = fix sketch = remediation steps (same
+   fix, same facts). Correct mismatches via `overrides[].corrections` (all affected fields at once).
+5f. **Report-wide corrections:** stale recon statements/assumptions → `recon_overrides`
+   (e.g. `{"threats": {"T-04": {"existing_controls": "..."}}, "assumptions": [...]}`); wrong coverage
+   verdicts → `coverage_overrides` (`[{"check_id": "VAL-09", "status": "fail", "note": "see RACE-001"}]`);
+   wrong/duplicate positive observations → `positives_replace` (full corrected list).
+5g. **Tasks vs. reality:** check every remediation against the existing test fixtures/helpers and
+   platform templates (CI files, compose, infrastructure in CONTEXT repos). Fixes that add mandatory
+   checks must adapt fixtures; work that belongs to another repo or a person → `human_action`;
+   work blocked by a human step → `defer_until`. Parallel groups must be file-disjoint and plan order
+   must respect dependencies (the renderer warns and reorders).
 5d. **Never hand-write counts** — use `{{total}}`, `{{critical}}` … placeholders.
 6. **Scope / limitations** — `scope.in`/`scope.out` and audit-specific limitations
    (e.g. "admin module assumed VPN-only", "generated code excluded").
