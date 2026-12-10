@@ -580,11 +580,11 @@ h2.num::before{content:counter(sec) "\2002";color:var(--brand2)}
 .nowrap{white-space:nowrap}
 td code{word-break:break-all}
 td{overflow-wrap:anywhere}
+/* long URLs, paths and titles outside tables would push the page sideways on phones */
+.page{overflow-wrap:break-word}
 th{overflow-wrap:normal;word-break:keep-all}
 .tw{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .tw>table{margin-top:0}
-@media (max-width:700px){.page{padding:24px 16px;margin:0}.cover .band,.cover .body{padding:28px 18px}
- .tiles{grid-template-columns:repeat(3,1fr)}.matrix{grid-template-columns:70px repeat(3,1fr)}}
 .cover .risk-line{display:flex;align-items:center;gap:14px;margin:6px 0 4px;font-size:11pt}
 .cover .label-sm{font-size:8.5pt;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
 h3{font-size:12.5pt}
@@ -635,6 +635,9 @@ table.kv th{width:30%;text-transform:none;font-size:9.5pt;letter-spacing:0}
 .bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--soft);margin:6px 0 2px}
 .bar span{display:block;height:100%}
 .matrix{display:grid;grid-template-columns:110px repeat(3,1fr);gap:4px;max-width:520px;font-size:9pt;margin:8px 0 14px}
+/* after the base .tiles/.matrix rules, otherwise those win and the phone layout overflows */
+@media (max-width:700px){.page{padding:24px 16px;margin:0}.cover .band,.cover .body{padding:28px 18px}
+ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{padding:8px 4px}.matrix{grid-template-columns:70px repeat(3,minmax(0,1fr))}}
 .matrix div{padding:8px;border-radius:4px;text-align:center}
 .matrix .hdr{background:none;color:var(--muted);font-weight:600}
 .matrix .r-info{background:#eceef1}.matrix .r-low{background:#dbe9f8}.matrix .r-medium{background:#fde7bf}
