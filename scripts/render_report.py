@@ -579,6 +579,12 @@ h2.num{counter-increment:sec;counter-reset:sub}
 h2.num::before{content:counter(sec) "\2002";color:var(--brand2)}
 .nowrap{white-space:nowrap}
 td code{word-break:break-all}
+td{overflow-wrap:anywhere}
+th{overflow-wrap:normal;word-break:keep-all}
+.tw{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tw>table{margin-top:0}
+@media (max-width:700px){.page{padding:24px 16px;margin:0}.cover .band,.cover .body{padding:28px 18px}
+ .tiles{grid-template-columns:repeat(3,1fr)}.matrix{grid-template-columns:70px repeat(3,1fr)}}
 .cover .risk-line{display:flex;align-items:center;gap:14px;margin:6px 0 4px;font-size:11pt}
 .cover .label-sm{font-size:8.5pt;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
 h3{font-size:12.5pt}
@@ -655,6 +661,7 @@ footer.doc{margin-top:40px;font-size:8.5pt;color:var(--muted);border-top:1px sol
 @page :first{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
 @media print{
  html{background:#fff}
+ .tw{overflow:visible}
  .page{box-shadow:none;margin:0;max-width:none;padding:0}
  .cover{min-height:297mm;page-break-after:always}
  .cover .band{padding:30mm 20mm 18mm}.cover .body{padding:16mm 20mm 20mm}
@@ -1059,7 +1066,9 @@ def render_html(ctx):
             "<li><b>%s</b>: %s</li>" % (esc(q.get("module")), esc(q.get("question"))) for q in ctx["open_questions"])))
     w('<footer class="doc">%s &middot; %s &middot; %s</footer>' % (esc(meta["classification"]), esc(t("prepared_by_value") % SKILL_VERSION), esc(meta["date"])))
     w("</main></body></html>")
-    return "\n".join(o)
+    doc = "\n".join(o)
+    # wide tables scroll horizontally on screen instead of overflowing the page (tables are never nested)
+    return re.sub(r"<table(?![^>]*class=\"kv\")[^>]*>.*?</table>", lambda m: '<div class="tw">%s</div>' % m.group(0), doc, flags=re.S)
 
 
 # ---------------------------------------------------------------------------
