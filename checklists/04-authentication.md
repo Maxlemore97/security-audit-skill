@@ -1,0 +1,1103 @@
+---
+id: AUTHN
+title: Authentication & Credential Management
+version: 1.0
+applies_when: The project verifies the identity of users, clients or services (login forms, API login/token endpoints, HTTP Basic, OAuth/OIDC callbacks, API keys, webhooks, service-to-service calls) or stores, changes or recovers user passwords.
+course_refs: L01; L02 s.12; L03 K2, K3, K4, K7 (s.11-12, s.14, s.18, s.21-22); L04 P2 s.3-10, P3 s.5, App s.6-8, s.13-14, s.18-22, s.27-31; L06 S06-5..6, S06-10..14, S06-20..27; L07 (HMAC, JSSE); L08 (Marketplace v04-v05); L09 s.7, s.11-12, s.20-25 (Marketplace v07); L10; L11; Lab 1; Lab 3; Lab 4; Lab 5; Lab 8 Ch3/Ch4; Lab 9 Tasks 1.3, 2.1, 2.2, 4.2; Exam Q1, Q6b
+standards: OWASP A07:2021; OWASP ASVS 4.0 V2 (Authentication); OWASP API2:2023; NIST SP 800-63B; CWE-287, CWE-306, CWE-307, CWE-521, CWE-916, CWE-204, CWE-208, CWE-640, CWE-620, CWE-798, CWE-288, CWE-290
+---
+
+# Authentication & Credential Management
+
+## Mindset
+The course defines broken authentication as every issue that lets an attacker obtain or bypass
+credentials: guessing weak passwords online, abusing password reset, cracking leaked hashes, or
+logic errors in the check itself [L04 P2 s.3]. Most of these are *design flaws* (no throttling, a
+reset flow weaker than the login, a password change without the old password) rather than coding
+slips, so the auditor must reason about the whole credential lifecycle (register, store, verify,
+throttle, change, recover, revoke), not only about the login line. Prefer the framework's vetted
+mechanism over home-grown code [L08 v04; L03 s.12 "don't invent your own security functions"],
+and remember that "a very secure authentication mechanism ... implemented [with bugs] ... is not of
+much value" [L02]. Assume the attacker knows every URL and talks to the server directly with a
+proxy (Burp Intruder, curl, Tor), so client-side checks count for nothing. Weak passwords plus
+unlimited attempts are typically the weakest link and should be fixed first [L06 S06-5/6].
+
+## Hunting method
+1. **Identify the authentication stack.** Read the dependency manifests and the security configuration (Spring `SecurityFilterChain`, Passport/NestJS guards, Django `AUTHENTICATION_BACKENDS`/DRF settings, Laravel `config/auth.php`/Fortify/Sanctum, ASP.NET `AddAuthentication`/Identity, Devise initializer). Record which parts are framework defaults and which are custom code. Custom code is where most findings live.
+2. **Inventory every credential entry point.** Grep for `login|signin|sign_in|authenticate|password|passwd|pwd|credential|reset|forgot|recover|otp|mfa|2fa|totp|apikey|api_key|x-api-key|webhook|signature|hmac|Authorization|Basic `. List web login, API login/token endpoints, HTTP Basic, OAuth callbacks, registration, password change/reset, MFA verification, API-key and webhook receivers, and framework default endpoints (`/login`, `/logout`, `loginProcessingUrl`, `/oauth2/*`, actuator).
+3. **Build the route inventory.** Diff all routes and handlers against the authentication mechanism, and confirm deny-by-default (AUTHN-01).
+4. **Trace each credential check end to end.** Follow input → user lookup → hash comparison → success or failure branch → response. Note default values, exception paths, response differences, timing, and where the "current user" comes from (AUTHN-02, -08, -09, -14).
+5. **Find every password write path.** Check registration, change, reset, admin create, seeds/migrations and imports for the hash scheme and policy (AUTHN-03, -11), and for credential leaks in responses and logs (AUTHN-16).
+6. **Check throttling on each entry point.** Determine the throttle key, its ordering, blocking semantics and DoS safety (AUTHN-04). Check for alternate paths that skip it (AUTHN-07).
+7. **Walk the recovery and account-change flows.** Look at token generation, lifetime, binding and messages (AUTHN-06, -10).
+8. **Check for credential and bypass leftovers.** Look for hard-coded or default credentials, seeds, bypass flags and test controllers (AUTHN-05). Check machine-to-machine authentication (AUTHN-13), MFA (AUTHN-15) and federation (AUTHN-17).
+9. **Check deployment context before rating.** Profiles, gateways/IdPs in versioned infra code, and test-only code. Then mark each check pass / fail / partial / na / not_verified with file:line evidence.
+
+## Checks
+
+### AUTHN-01 — Authentication enforced on every non-public endpoint
+
+- **Classification:** Kingdom K3 Security Features (incomplete/inconsistent access control) · STRIDE S, E · CWE-306, CWE-287 · OWASP A07:2021, API2:2023 · typically a *flaw* (no central deny-by-default design); a *bug* when one route was forgotten
+- **Course:**
+  - L08 (v04): the new admin area "was available as intended, but unfortunately to every user" because of `anyRequest().permitAll()`.
+    - Own per-handler checks are discouraged ("very easy to … forget to consistently check the access rights with every request").
+    - Use the framework instead, with `.anyRequest().denyAll()` as the "secure default behavior". Rules are evaluated top to bottom.
+  - L02 s.9 / L03 s.12 K3: control must be "checked with every single access".
+  - L09 s.7, s.44: the REST API must reach "the same security level" as the web app.
+  - L04 App s.27–31: APIs are equally attackable ("don't assume the attacker won't find out how the API works").
+  - L06 S06-10: "Are internal-only endpoints still authenticated …, or do they rely on network position alone?"
+  - Lab 3.5: an unauthenticated internal debug endpoint leaked the JWT key via SSRF.
+  - Exam Q4d: `web.xml` url-pattern precedence.
+- **Applies when:** the application has any endpoint, page, file, or message handler that is not meant for anonymous users.
+- **Look for:**
+  - A route inventory (controllers, route files, annotations, routers, GraphQL resolvers, gRPC services, WebSocket/SSE handlers, HTTP-triggered jobs, static/upload directories) that does not map 1:1 onto the authentication mechanism (filter chain, middleware, decorators, guards).
+  - Catch-all allow rules (`permitAll()`, `AllowAnonymous`, `AllowAny`, `@Public`, `skip_before_action :authenticate_user!`), or no final default rule (`authenticated()`/`denyAll()`, fallback policy, global guard).
+  - Ordering gaps:
+    - middleware registered after the routers it should protect;
+    - route groups that miss routes;
+    - wildcard patterns that do not cover nested paths (`/admin/*` vs `/admin/**`);
+    - constraints for some HTTP methods only, which leave the other verbs open.
+  - Framework and ops endpoints reachable without authentication: Actuator (`env`, `heapdump`, `loggers`), H2/DB consoles, Swagger "try it out", admin consoles, debug/test controllers.
+  - "Internal" services that trust network position only (bound to `0.0.0.0`, no caller authentication).
+  - Hand-rolled checks (`if (session.getAttribute("user") == null) response.sendRedirect(...)`) in each handler, especially ones that do not `return` after the redirect [added].
+- **Language hints:**
+  - Java/Spring:
+    - The chain must end in `.anyRequest().authenticated()` or `.denyAll()`.
+    - `web.ignoring()` (`WebSecurityCustomizer`) skips the whole filter chain.
+    - Multiple `SecurityFilterChain` beans can leave `securityMatcher` gaps.
+    - Exposure settings: `management.endpoints.web.exposure.include=*`, `spring.h2.console.enabled=true`.
+    - Jakarta EE `web.xml` `<security-constraint>` with `<http-method>` lists leaves the unlisted verbs open [added].
+  - Node: the order of `app.use(auth)` vs `app.use('/api', router)`; per-route `requireAuth`; NestJS global `APP_GUARD` + `@Public()`; Fastify hooks scoped to one plugin.
+  - Python:
+    - Django: `@login_required`, `LoginRequiredMixin`, `LoginRequiredMiddleware` (5.1+).
+    - DRF: `DEFAULT_PERMISSION_CLASSES` defaults to `AllowAny`.
+    - Flask-Login: `@login_required` must be on each view.
+    - FastAPI: watch for a missing `Depends(get_current_user)` on a router.
+  - PHP/Laravel: routes outside `Route::middleware(['auth'])` / `auth:sanctum` groups; `->except([...])` lists.
+  - Go: `r.Use(authMW)` applied only to a sub-router/group (chi, gin, echo) while sensitive routes hang on the root router.
+  - C#: `[AllowAnonymous]` overrides `[Authorize]`; watch for a missing `FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build()` and minimal APIs `MapGet/MapPost` without `.RequireAuthorization()`.
+  - Ruby/Rails: `before_action :authenticate_user!` in `ApplicationController` plus every `skip_before_action`; Rails 8 generator `allow_unauthenticated_access`.
+- **Pass criteria:**
+  - One central mechanism covers every non-public route, and unmatched routes are denied by default.
+  - The public route list is explicit, minimal and justified (login, static assets, public catalogue).
+  - Management and debug endpoints are disabled or authenticated.
+  - Internal services authenticate their callers (AUTHN-13).
+- **Verify before reporting:**
+  - Framework defaults: Spring Security requires authentication for every request unless reconfigured; an ASP.NET `FallbackPolicy` or NestJS global guard has the same effect.
+  - Reachability: deployed profile, not test-only, and not behind an authenticating gateway defined in the repo's infra code.
+  - Whether the data is really private: public product search or a health probe is legitimately anonymous.
+- **Secure pattern:** L08 v04/v05 `.dispatcherTypeMatchers(FORWARD, ERROR).permitAll().requestMatchers("/", "/public/**", "/css/*").permitAll() … .anyRequest().denyAll()`; ASP.NET `FallbackPolicy`; Django `LoginRequiredMiddleware`; NestJS global guard with an explicit `@Public()` allow-list.
+- **Insufficient fixes / anti-patterns:**
+  - Unlinked or obscure URLs ("always assume the attacker knows all the URLs" [L04 P3 s.5 notes]).
+  - Hiding links in the UI, or SPA route guards only.
+  - Checking only GET, not POST/PUT/DELETE.
+  - Relying on "it's on the internal network".
+- **Rating hints:** Unauthenticated access to sensitive functions or data from the Internet → likelihood High/Very High (trivial, found by scanners); impact by asset (admin functions or PII → High/Very High). Lower only if reachability is restricted by enforced network config, or the data is non-sensitive.
+- **Fix constraints (for remediation tasks):**
+  - Keep legitimately public resources public: login page, static assets, error pages, orchestrator health probes, and webhooks that carry their own signature authentication.
+  - Do not change URLs.
+  - Regression tests:
+    - every protected route returns 401/302-to-login when called anonymously;
+    - public routes still return 200;
+    - a route-inventory test fails when a new route has no auth decision.
+
+### AUTHN-02 — Credential verification cannot be bypassed (fail-closed login logic)
+
+- **Classification:** Kingdom K3 Security Features / K5 Error Handling (fail-open) / K7 Encapsulation (client-side state) · STRIDE S, E · CWE-287, CWE-303, CWE-636, CWE-697 (CWE-89 / CWE-943 when injection is the vector) · OWASP A07:2021 · typically a *bug*
+- **Course:**
+  - L06 S06-12 Fail Securely: `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`. An exception during login grants admin rights.
+  - L10 detailed login DFD: "omit the password parameter and the code fails into an insecure state".
+  - L04 P1 s.13–15:
+    - Logins of the form `SELECT … WHERE userid=… AND password='…'` with "rows returned ⇒ authenticated" are bypassed with `' OR ''='` or `112--`.
+    - Checking for 0 or 1 rows is insufficient (`' OR userid=112--`).
+    - A hashed + salted check is bypassed via UNION supplying the attacker's own salt and hash.
+  - Lab 3.1: SCHOGGI login SQLi (first returned row = logged-in user; `' OR 1 LIMIT 1,1 -- `).
+  - L03 s.18 K7: the authorization level kept in a hidden field.
+  - L06 S06-23: one central `checkPassword()`, reviewed carefully.
+- **Applies when:** application code takes part in credential verification: a custom login handler, a custom `AuthenticationProvider`/backend/guard/strategy, multi-step login, or a direct DB/LDAP lookup.
+- **Look for:**
+  - Default-allow variables (`authenticated = true`, `isAdmin = true`) that are only overwritten inside `try`. Also catch blocks that log and continue, and `finally` blocks that set success.
+  - Missing, empty or null inputs that skip the check:
+    - a `password == null` path;
+    - an empty password accepted (an LDAP "unauthenticated bind" with an empty password succeeds) [added];
+    - a user lookup returning null and the code continuing with a default or previous user.
+  - Login decided by "query returned rows", with the password compared inside SQL or the first row taken as the identity. Report the injection itself in INJ; the logic flaw belongs here.
+  - Verification results not actually checked:
+    - `if (bcrypt.compare(pw, hash))` without `await` (a Promise is always truthy → any password works) [added];
+    - ignored return values;
+    - assignment `=` instead of comparison.
+  - Loose comparisons and type confusion [added]:
+    - PHP `==` on hashes (magic `0e…` hashes);
+    - `strcmp($a, $b) == 0` with array input (returns NULL);
+    - JSON `{"password": true}` against a loose compare;
+    - NoSQL operator injection `{"password": {"$ne": null}}` into `findOne({username, password})`.
+  - Multi-step flows (password → OTP) whose step state lives in client-controlled data (hidden `step=2`, cookie `authenticated=true`, claim `mfa=true`), or where later steps do not verify that earlier ones completed for the same user.
+  - Success signalled by client-controllable data (`?login=success`, `X-Authenticated: true`).
+  - Identity confusion between registration and login [added]: case or Unicode normalization (`Admin` vs `admin`, NFKC), trailing-space collations, e-mail vs username lookups.
+- **Language hints:**
+  - Java/Spring:
+    - A custom `AuthenticationProvider` returning `new UsernamePasswordAuthenticationToken(principal, credentials, authorities)` without `passwordEncoder.matches(...)` (the 3-arg constructor marks the token authenticated).
+    - The result of `authenticationManager.authenticate(...)` ignored; `catch (AuthenticationException e) {}` followed by continuing.
+  - Node: a missing `await` on `bcrypt.compare`/`argon2.verify`; Passport `LocalStrategy` calling `done(null, user)` before verifying; `user.password == req.body.password`.
+  - Python: the `authenticate()` result not checked before `login(request, user)`; `check_password(...)` / `check_password_hash(...)` results unused; overly broad `except` → continue.
+  - PHP: `==` instead of `password_verify()`/`hash_equals()`; `strcmp(...) == 0`; `in_array()` without strict `true`; `ldap_bind($c, $dn, '')` succeeding.
+  - Go: `_ = bcrypt.CompareHashAndPassword(...)`, or checking only `err == bcrypt.ErrMismatchedHashAndPassword` so that other errors pass; LDAP binds with an empty password.
+  - C#: ignoring `SignInResult.Succeeded/RequiresTwoFactor/IsLockedOut`; mis-handling the `PasswordHasher.VerifyHashedPassword` result.
+  - Ruby: `user.authenticate(pw)` returns the user or `false` — watch for the result being discarded; a custom Warden/Devise strategy calling `success!` before verifying.
+- **Pass criteria:**
+  - The verification path defaults to "not authenticated", and every error, exception or missing/ill-typed input leads to rejection.
+  - The library verify function is used and its strict boolean result is honoured.
+  - Multi-step state is kept server-side.
+  - The identity is the single row selected by a parameterised exact lookup.
+- **Verify before reporting:**
+  - When the framework's provider is used unmodified (`DaoAuthenticationProvider`, Django `ModelBackend`, `Auth::attempt`, `SignInManager`, Devise), review only the customisations.
+  - Confirm that the vulnerable branch is reachable (an attacker can trigger the exception or send the malformed type) and is not dead code.
+- **Secure pattern:** `u = repo.findByUsername(name); if (u == null || pw == null || !encoder.matches(pw, u.getPasswordHash())) throw new BadCredentialsException("Invalid username or password");`. Initialise `boolean isAdmin = false;`, and deny on exception (L06 S06-12).
+- **Insufficient fixes / anti-patterns:**
+  - Input validation as the only protection of a concatenated login query.
+  - Hashing passwords "so SQLi can't bypass the check" (UNION still works [L04 P1 s.15 notes]).
+  - Row-count checks.
+  - Blacklisting `'`.
+- **Rating hints:** A direct authentication bypass → likelihood High (once found, trivial), impact Very High (any account incl. admin) → Very High. Lower it if the bypass needs an error condition the attacker cannot trigger.
+- **Fix constraints (for remediation tasks):**
+  - Keep the success redirect, error message and hash format unchanged.
+  - Regression tests — each of these must be rejected:
+    - wrong password;
+    - missing password parameter;
+    - empty string;
+    - array/object-typed password (`password[]=x`, `{"password":true}`);
+    - unknown user;
+    - DB/LDAP failure during lookup (mock).
+  - Valid credentials must still succeed.
+
+### AUTHN-03 — Password storage uses a salted, adaptive (slow) hash
+
+- **Classification:** Kingdom K3 Security Features (password management, weak crypto) · STRIDE I (→ S) · CWE-256, CWE-257, CWE-759, CWE-760, CWE-916, CWE-328 · OWASP A02:2021, A07:2021 · a *flaw* (scheme choice) or *bug* (wrong use)
+- **Course:**
+  - L08 (v04), five options:
+    1. Plaintext.
+    2. Plain hash `SHA-512(pw)` (precomputed/dictionary attacks).
+    3. Salted hash (fast: "several 100 million passwords per second" on a GPU).
+    4. Iterated salted hash, e.g. 5,000 rounds ("would be a reasonable solution").
+    5. bcrypt/Argon2/PBKDF2/scrypt — "the best option".
+
+    Marketplace uses `BCryptPasswordEncoder`, hash `$2a$12$…` (version 2a, cost 12, 22-char salt, 31-char hash), as a separate `@Bean` injected wherever passwords are set.
+  - L04 App s.6–8, s.11:
+    - plaintext is exposed via SQLi, break-ins or the admin;
+    - a recovery mail containing the original password ⇒ plaintext storage;
+    - store hashes with a salt of ≥64 bits and several rounds (e.g. 5,000).
+  - Lab 8 Ch3: `sha256($salt.$password)` was cracked with John (`--format=dynamic_61`, wordlist + rules) → `GarfieldStonehenge14`.
+  - Lab 5.4: unsalted single-round hashes from an API were cracked with a top-10,000 list.
+  - L08 v01 / Lab 3.2: UNION SQLi dumps `PasswordHash`. Storage strength decides the impact.
+- **Applies when:** the application itself stores user passwords (or other user-chosen long-term secrets such as PINs or security answers).
+- **Look for:**
+  - Every write path — registration, admin user creation, password change/reset, seed/migration scripts, import jobs — must use the same, strong scheme.
+  - Weak storage:
+    - plaintext columns;
+    - reversible "encryption" or encoding of passwords (AES, Base64);
+    - fast digests (MD5, SHA-1, SHA-2, SHA-3, CRC) applied to passwords;
+    - missing, constant or global salt; salt <8 bytes or from a non-CSPRNG;
+    - hand-written stretching loops.
+  - Adaptive functions with trivial work factors: bcrypt cost <10, PBKDF2 with a few thousand iterations, Argon2 with minimal memory.
+  - bcrypt's 72-byte input truncation without a length limit or pre-hash [added].
+  - Verification by recomputing and comparing strings instead of the library's verify function (see also AUTHN-14).
+  - Legacy hashes accepted forever with no upgrade path.
+- **Language hints:**
+  - Java/Spring:
+    - Good: `new BCryptPasswordEncoder(12)` (default strength 10), `Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()`, `Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8()`, `SCryptPasswordEncoder`, `PasswordEncoderFactories.createDelegatingPasswordEncoder()`.
+    - Bad: `NoOpPasswordEncoder`, `{noop}`, `User.withDefaultPasswordEncoder()`, `MessageDigestPasswordEncoder`, `StandardPasswordEncoder`, `LdapShaPasswordEncoder`, `MessageDigest.getInstance("SHA-256")` on passwords, `new PBEKeySpec(pw, salt, 1000, 256)`.
+  - Node:
+    - Good: `bcrypt.hash(pw, 12)` / `bcrypt.compare`, `argon2.hash` / `argon2.verify`, `crypto.scrypt`.
+    - Bad: `crypto.createHash('sha256').update(pw)`, `crypto.pbkdf2Sync(pw, salt, 1000, …)`.
+  - Python:
+    - Django `PASSWORD_HASHERS` (default PBKDF2-SHA256; bad: `UnsaltedMD5PasswordHasher`, `MD5PasswordHasher`, `SHA1PasswordHasher`).
+    - passlib `CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")`; `bcrypt.hashpw(pw, bcrypt.gensalt(12))`; Werkzeug `generate_password_hash`.
+    - Bad: `hashlib.sha256(pw.encode())`.
+  - PHP:
+    - Good: `password_hash($pw, PASSWORD_DEFAULT|PASSWORD_ARGON2ID)`, `password_verify`, `password_needs_rehash`; Laravel `Hash::make` / `config/hashing.php`.
+    - Bad: `md5(`, `sha1(`, `hash('sha256', $salt.$pw)` (Lab 8 Ch3).
+  - Go:
+    - Good: `bcrypt.GenerateFromPassword(pw, 12)` (`DefaultCost` = 10), `argon2.IDKey`, `scrypt.Key`.
+    - Bad: `sha256.Sum256([]byte(pw))`, `md5.Sum`.
+  - C#:
+    - Good: ASP.NET Core Identity `PasswordHasher<TUser>` (PBKDF2, `PasswordHasherOptions.IterationCount`), `Rfc2898DeriveBytes.Pbkdf2(pw, salt, iterations, HashAlgorithmName.SHA256, 32)`.
+    - Bad: `SHA256.HashData(Encoding.UTF8.GetBytes(pw))`, `MD5.Create()`.
+  - Ruby:
+    - Good: `has_secure_password` (bcrypt; `BCrypt::Engine.cost`), Devise `config.stretches` (12 outside test).
+    - Bad: `Digest::SHA256.hexdigest(pw)`, `Digest::MD5`.
+- **Pass criteria:**
+  - **pass**
+    - Every write path uses bcrypt (cost ≥10; course example 12), scrypt, Argon2(id), or PBKDF2.
+    - Each hash has a per-user random salt (≥64 bits per the course).
+    - Work factors follow current guidance [added: OWASP Password Storage Cheat Sheet — Argon2id m=19 MiB, t=2, p=1; scrypt N=2^17, r=8, p=1; bcrypt cost ≥10; PBKDF2-HMAC-SHA256 ≥600,000 iterations].
+    - Verification uses the library's verify function.
+  - **partial**
+    - A salted, iterated fast hash with salt ≥64 bits and ≥5,000 rounds. This meets the course minimum but is weak by today's standard [added].
+    - An adaptive function with a clearly low work factor.
+  - **fail**
+    - Plaintext.
+    - Reversible encryption.
+    - An unsalted hash.
+    - A single-iteration salted hash.
+- **Verify before reporting:**
+  - Framework defaults are usually adequate (Django, ASP.NET Identity, Laravel, Devise, `has_secure_password`). Look for overrides.
+  - Test-only settings are fine (Devise `stretches = 1` in test, `BCrypt` min cost in specs).
+  - Check whether a legacy column/scheme is still read.
+  - Hashing high-entropy random tokens (API keys, reset tokens) with a single SHA-256 is fine [added]. Slow hashing is only needed for low-entropy, human-chosen secrets.
+- **Secure pattern:**
+  - One injected `PasswordEncoder` bean (L08: "the one instance is injected wherever needed (registration, password change, …)").
+  - `DelegatingPasswordEncoder` with `{bcrypt}`/`{argon2}` ids for migration.
+  - Optional pepper stored outside the DB [added].
+- **Insufficient fixes / anti-patterns:**
+  - "SHA-256 is state of the art" for passwords (it is fast).
+  - Salting without stretching (Lab 8 Ch3).
+  - Encrypting passwords (reversible; the key sits on the same server).
+  - Client-side hashing as a replacement (the hash becomes the password) [added].
+  - Home-made constructions [L03 s.12].
+- **Rating hints:**
+  - Likelihood depends on how easily hashes leak (SQLi, backups, an API returning user objects): Moderate by default, High if another finding gives DB read access.
+  - Impact is High (account takeover, credential reuse on other sites).
+  - Plaintext or unsalted → High/Very High; salted single round → High; iterated salted → Low/Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Existing users must still log in. Migrate on the next successful login (verify with the old scheme, re-hash with the new one, store), or wrap old hashes (`bcrypt(sha256(pw))`) and later rehash [added].
+  - Ensure column length (bcrypt 60 chars; Argon2 encoded ~100).
+  - Regression tests:
+    - a new registration stores the new format;
+    - a legacy user logs in and the hash is upgraded;
+    - a wrong password is rejected for both formats.
+
+### AUTHN-04 — Online guessing protection: throttling, spraying resistance, no permanent lockout
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S (D for lockout abuse) · CWE-307, CWE-799, CWE-645 · OWASP A07:2021, API2:2023, API4:2023 · typically a *flaw* (control missing by design)
+- **Course:**
+  - L04 P2 s.4–8:
+    - Unlimited attempts allow parallel online guessing (Burp Intruder cluster bomb, cookies removed so every attempt gets a fresh session).
+    - Countermeasure: rate limiting — "after 3 failed logins wait 60 s" — and "Do not block user accounts as this enables DoS attacks".
+  - L08 Summary 2: "no limit in login attempts" is the Marketplace's named remaining weakness.
+  - Lab 9 Tasks 2.2/4.2:
+    - Throttling per session is "not effective"; per IP it is weak against botnets; per username it is "very effective" (≤1,440 attempts per username per day).
+    - Spec: 3 failures → blocked 60 s, re-blocked after one more failure, success resets the counter.
+    - Never `sleep()`/`wait()` (thread exhaustion), so the blocked response returns immediately.
+    - Track only existing usernames (memory exhaustion).
+    - Check the block *before* verifying the password.
+    - Implement it in the web login **and** the REST login.
+  - Lab 1: password spraying (one password across `user_140000…140500`) beats per-username lockout, and Tor IP rotation beats per-IP lockout.
+  - L06 S06-5/6: no password policy + unlimited attempts = rated **high**, the weakest link — fix first.
+  - L06 S06-10: prevent (quality + delay), detect (monitor failed logins), contain, recover.
+  - L04 App s.21–22: response policies.
+  - Exam Q1: daily inspection of failed logins = monitoring.
+- **Applies when:** any endpoint verifies a password, PIN, OTP, recovery code, security answer, or client-supplied API key.
+- **Look for:**
+  - Every credential-verifying entry point and the limiter on each one:
+    - web form and REST/mobile login;
+    - HTTP Basic;
+    - token endpoints;
+    - password change (current password);
+    - reset-code confirmation;
+    - MFA/OTP verification;
+    - legacy API versions;
+    - GraphQL batching or aliasing many login attempts in one request [added].
+  - The limiter key:
+    - session/cookie (useless);
+    - a client-supplied IP header such as `X-Forwarded-For` without trusted-proxy config (spoofable);
+    - IP only (botnet, Tor);
+    - username only (spraying).
+  - Ordering: the block check must come before the expensive password verification, and must reject even correct passwords while blocked.
+  - Implementation risks:
+    - `Thread.sleep`/`time.sleep`/`await sleep` in the request path;
+    - unbounded maps keyed by attacker-chosen usernames;
+    - in-memory counters in multi-instance deployments;
+    - counters reset by unrelated requests.
+  - Permanent lockout requiring an admin unlock (DoS against chosen users).
+  - Failed logins not logged or not countable (no detection, L06 S06-10).
+- **Language hints:**
+  - Java/Spring: nothing built in. Look for `AuthenticationFailureHandler`, `AuthenticationFailureBadCredentialsEvent` listeners, a filter before `UsernamePasswordAuthenticationFilter` (Lab 9 `LoginThrottlingFilter`), Bucket4j, or Resilience4j `RateLimiter`.
+  - Node: `express-rate-limit`, `rate-limiter-flexible` (consecutive fails by username + IP), `@nestjs/throttler`; `app.set('trust proxy', …)` decides what `req.ip` means.
+  - Python: `django-axes` (`AXES_FAILURE_LIMIT`; `AXES_COOLOFF_TIME` default None = permanent lockout), `django-ratelimit`, `Flask-Limiter`, DRF `ScopedRateThrottle`.
+  - PHP/Laravel: `RateLimiter::tooManyAttempts/hit` (Breeze `LoginRequest::ensureIsNotRateLimited`, keyed e-mail|IP), `throttle:` middleware, Fortify `login` limiter.
+  - Go: `golang.org/x/time/rate`, `ulule/limiter`, `httprate` — inspect the key function.
+  - C#: Identity `options.Lockout.MaxFailedAccessAttempts`/`DefaultLockoutTimeSpan`, but only effective with `PasswordSignInAsync(..., lockoutOnFailure: true)` (scaffolded pages pass `false`); `AddRateLimiter` (.NET 7+).
+  - Ruby: Devise `:lockable` (`maximum_attempts`, `unlock_strategy`, `unlock_in`); `rack-attack` throttles on `req.params['email']`; Rails 7.2+ `rate_limit to: 10, within: 3.minutes, only: :create`.
+- **Pass criteria:**
+  - Every credential-verifying endpoint has a server-side, temporary, account-keyed throttle (course: e.g. 3 failures → 60 s), checked before password verification.
+  - At least one control works against spraying: a per-source or global rate limit, anomaly alerting on failures across many accounts, or CAPTCHA/step-up after unusual volume [spraying controls partly added].
+  - There is no permanent lockout without a time-based unlock.
+  - The implementation is non-blocking and memory-bounded.
+- **Verify before reporting:**
+  - Throttling may live in an API gateway, WAF or IdP (Keycloak, Auth0, Cognito). Accept it only when configured in versioned infra code or documented.
+  - Login fully delegated to an external IdP → `na`.
+  - Confirm the limiter is wired: the filter is registered, the middleware is attached to the login route, and `lockoutOnFailure` is true.
+- **Secure pattern:**
+  - Lab 9 `LoginThrottlingService` (`synchronized loginFailed/loginSuccessful/isBlocked`, existing usernames only, immediate "blocked" response), moved to a shared store (e.g. Redis) for multi-instance deployments.
+  - Add a per-IP limit and alerting on many failures across accounts.
+  - Pair with an enforced password policy (AUTHN-11).
+- **Insufficient fixes / anti-patterns:**
+  - Per-session throttling.
+  - Per-IP only, or per-username only (both bypassed in Lab 1).
+  - Permanent account lock (DoS [L04 P2 s.8]).
+  - Sleeping threads.
+  - A client-side CAPTCHA only.
+  - Throttling the HTML form while the API login stays open (Lab 9 required both).
+- **Rating hints:**
+  - Weak or unenforced password policy → likelihood High/Very High (the L06 example was rated high).
+  - Impact is account takeover: High, Very High for admins.
+  - With a strong policy plus MFA, likelihood is Moderate.
+  - Permanent-lockout abuse: availability impact Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Legitimate users must get in again after the window.
+  - The "blocked" message must not reveal account existence (AUTHN-09), or the trade-off must be documented as in the Lab 9 spec.
+  - Regression tests:
+    - N failures → blocked;
+    - the correct password while blocked is rejected;
+    - after the window, login succeeds;
+    - success resets the counter;
+    - unknown usernames do not grow memory;
+    - web and API paths are both throttled.
+
+### AUTHN-05 — No hard-coded, default or backdoor credentials
+
+- **Classification:** Kingdom K3 Security Features (password management: hard-coded / empty / in config) · STRIDE S, E · CWE-798, CWE-259, CWE-1392, CWE-1393, CWE-912 · OWASP A07:2021, A05:2021 · a *flaw* (backdoor, default account) or *bug*
+- **Course:**
+  - L03 s.21 (Exercise 2): `private String correctPassword = "zhaw";` — a poor password "stored in plaintext within the code" (acknowledged as an issue).
+  - L06 S06-20 Secure by Default: "No default passwords … force the user to set or change the password during initial configuration".
+  - L04 App s.13–14: default accounts with default passwords; Tomcat `tomcat-users.xml` `<user username="admin" password="password" roles="admin-gui,manager-gui"/>`; remove the `manager`/`examples` apps.
+  - L01: the Morris worm used weak passwords.
+  - Exam Q6b: launch code `00000000` for ~20 years (availability vs guessability).
+  - L08: the DB password "marketplace" is "a poor choice" (demo only).
+- **Applies when:** always — any project can ship seeded users, test logins, or bypass switches.
+- **Look for:**
+  - Literal credentials in authentication code:
+    - `password.equals("…")`, `if user == "admin" and pw == "…"`;
+    - master/universal passwords, "support" or "debug" users;
+    - magic OTP codes (`000000`);
+    - static API keys compared in code.
+  - Seeded accounts with known passwords in `data.sql`, `import.sql`, `db/seeds.rb`, `DatabaseSeeder.php`, Django fixtures or `prisma/seed.ts` that run in production profiles. Also a first-start admin with no forced change.
+  - Bypass switches:
+    - `AUTH_DISABLED`, `SKIP_AUTH`, `DISABLE_SECURITY`;
+    - `if (env == "dev") return true`;
+    - test/impersonation controllers (`/test/login-as/{user}`) not excluded from production builds.
+  - Framework default users (`spring.security.user.name/password`, in-memory `{noop}` users) and server user files (`tomcat-users.xml`, `.htpasswd`, IdP realm exports containing users).
+- **Language hints:**
+  - Java/Spring: `InMemoryUserDetailsManager` + `User.withDefaultPasswordEncoder()`; `spring.security.user.password=`; `@Profile("dev")` beans active in prod (check `spring.profiles.active` defaults); `tomcat-users.xml`.
+  - Node: `if (req.body.password === process.env.MASTER_PASSWORD)`; Sequelize `seeders/`; `prisma/seed.ts`; `process.env.ADMIN_PASSWORD || 'admin'`.
+  - Python: Django fixtures with `"is_superuser": true`; `DEBUG`-only login views; Flask `if app.debug: login_user(User.query.first())`.
+  - PHP/Laravel: `DatabaseSeeder`/`UserFactory` with `Hash::make('password')` executed in prod; `.htpasswd` in repo.
+  - Go: `const adminPassword = "…"`; `os.Getenv("ADMIN_PASSWORD")` with a literal fallback.
+  - C#: `userManager.CreateAsync(admin, "P@ssw0rd!")` in `Program.cs` seeding; admin credentials in `appsettings.json`.
+  - Ruby: `db/seeds.rb` `User.create!(email: 'admin@…', password: 'password')` run in production.
+- **Pass criteria:**
+  - No credential in source or config grants a login to the application.
+  - The first admin is bootstrapped with an operator-provided or generated one-time secret and must change it on first use.
+  - Seeds with known passwords run only in dev/test profiles.
+  - No bypass flag or test login endpoint is compiled into or enabled in production.
+- **Verify before reporting:**
+  - Test-only code (`src/test`, `spec/`, `tests/` fixtures) is not a finding unless it is shipped or loaded in prod.
+  - Course/demo apps documenting seeded users (Lab 9 `alice/rabbit`) → report Low/hardening only if the production config would load them.
+  - Env-var fallbacks matter only when the fallback is used while the variable is unset.
+  - DB passwords, API keys and other secrets committed to the repo belong to DATA. Cross-reference, do not duplicate.
+- **Secure pattern:** A one-time setup token or operator-provided initial secret with a forced change; profile-gated seeds; bypass features removed at build time.
+- **Insufficient fixes / anti-patterns:**
+  - Relying on the backdoor being secret ("security by obscurity" [L06 S06-27]; decompiled binaries and front-end JS reveal it).
+  - Telling operators to change the default only in documentation.
+- **Rating hints:** Default credentials are tried first, automatically → likelihood High. Impact Very High for admin accounts → Very High. Low for a dev-only seed demonstrably not deployed.
+- **Fix constraints (for remediation tasks):**
+  - Provide an operator path to create the first admin.
+  - Keep developer convenience via profile-specific seeds.
+  - Regression tests:
+    - the production profile starts without known users;
+    - former default credentials fail;
+    - bypass flags are ignored in prod.
+
+### AUTHN-06 — Password reset / account recovery is not a weaker side door
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-640, CWE-330, CWE-613, CWE-204 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Course:**
+  - L04 P2 s.9:
+    - "username → two security questions → set new password" is rated poor (answers are guessable or researchable).
+    - The Amazon → Apple iCloud → Gmail chain: backup methods abused, mostly-public data used to authenticate, authentication info added with less authentication.
+  - L04 P2 s.10:
+    - High-value apps (e-banking): no self-service reset (phone call + postal letter).
+    - Otherwise: e-mail to the registered address with a new temporary password or a **non-guessable link, valid only once and only for a short time (e.g. 10 minutes)**. Mail only is "good enough for many applications".
+  - L01/L03: "a poorly designed password reset mechanism" is the course's example of a security *design flaw*.
+  - L04 App s.8: a recovery mail containing the original password ⇒ plaintext storage.
+  - L04 P3 s.45 notes: tools cannot find such logic flaws.
+  - L06 S06-5: support and reset processes as the weakest link.
+- **Applies when:** forgot-password, account recovery, e-mail/phone change, magic-link login, or admin-assisted reset exists.
+- **Look for:**
+  - Token generation:
+    - must come from a CSPRNG, ≥128 bits [numeric threshold added; course: "non-guessable"];
+    - red flags: `Math.random`, `rand()`, `uniqid()`, UUIDv1, timestamps, `md5(email + time)`, sequential IDs;
+    - short numeric codes without attempt limits.
+  - Token lifecycle:
+    - expiry (course ~10 min);
+    - single use (deleted on use);
+    - previous tokens invalidated when a new one is issued or the password changes;
+    - bound to one account server-side;
+    - stored hashed [added];
+    - compared in constant time (AUTHN-14).
+  - Flow logic:
+    - the final step takes the user ID/e-mail from the request instead of from the token record (swap → takeover);
+    - the token is checked on GET but not on the POST that sets the password;
+    - security questions are the only factor;
+    - reset also silently disables MFA.
+  - Reset links built from the `Host`/`X-Forwarded-Host` header (link poisoning) [added]. Tokens leaking through `Referer` to third-party resources on the reset page, appearing in API responses, or written to logs [added].
+  - Different responses for existing and unknown accounts (AUTHN-09), and no throttling of reset requests or code guessing (AUTHN-04).
+  - The original password, or a permanent new password, sent by e-mail.
+  - Sessions and tokens not revoked after reset (SESS) [added]; the user not notified [added].
+- **Language hints:**
+  - Java/Spring: usually custom — check `SecureRandom` + an `expires_at` column + deletion on use; Spring Security `oneTimeTokenLogin()` (6.4+) for magic links [added].
+  - Node:
+    - Good: `crypto.randomBytes(32).toString('hex')`.
+    - Bad: `Math.random().toString(36)`, `Date.now()`, `uuid.v1()`, `req.headers.host` in the link.
+  - Python:
+    - Django `PasswordResetTokenGenerator` (HMAC over user state incl. the password hash and `last_login` → effectively single use) — check `PASSWORD_RESET_TIMEOUT` (default 3 days; the course suggests minutes).
+    - Good: `secrets.token_urlsafe(32)`.
+  - PHP/Laravel: `Password::sendResetLink` (hashed tokens; `config/auth.php` `passwords.users.expire` default 60 min, `throttle`); `$_SERVER['HTTP_HOST']` in links.
+  - Go: `crypto/rand` vs `math/rand`; the reset handler must look up the user from the token.
+  - C#: Identity `GeneratePasswordResetTokenAsync`/`ResetPasswordAsync` (`DataProtectorTokenProviderOptions.TokenLifespan` default 1 day; bound to the security stamp).
+  - Ruby: Devise `:recoverable` (`reset_password_within` default 6 h, `config.paranoid`); Rails 7.1+ `generates_token_for :password_reset, expires_in: 15.minutes`; Rails 8 `password_reset_token`.
+- **Pass criteria:**
+  - Recovery runs only through a channel already bound to the account.
+  - Tokens are unpredictable (CSPRNG ≥128 bit), short-lived (course ~10 min; ≤1 h acceptable [added]), single-use, and account-bound on the server.
+  - No password is ever mailed.
+  - Responses are generic and the flow is throttled.
+  - High-value apps either offer no self-service reset or require stronger verification.
+- **Verify before reporting:**
+  - Framework token generators handle randomness and binding, so focus on the configured lifetime, the link host and custom steps.
+  - Recovery fully handled by an IdP → `na`.
+- **Secure pattern:**
+  1. `token = CSPRNG(32 bytes)`; store `sha256(token)`, `user_id`, `expires_at`.
+  2. Build the link from a configured base URL.
+  3. On submit, look up the record by hash and check expiry.
+  4. Hash the new password with the standard encoder.
+  5. Delete all of the user's tokens, revoke sessions, and notify the user.
+- **Insufficient fixes / anti-patterns:**
+  - Security questions alone.
+  - Links valid for days, or reusable links.
+  - Mailing passwords.
+  - "If the account exists we sent an e-mail" text combined with a different status code or latency.
+- **Rating hints:** Logic flaws here mean full account takeover (impact High/Very High). Likelihood is High for predictable tokens or a swappable user ID, and Moderate when only the lifetime is too long (needs mailbox access).
+- **Fix constraints (for remediation tasks):**
+  - Keep the e-mail-link UX and URL format. Outstanding tokens may be invalidated on deploy (users simply request again).
+  - Regression tests:
+    - token reuse fails;
+    - an expired token fails;
+    - a token for user A cannot reset user B (tampered ID);
+    - an unknown e-mail gives an identical response;
+    - a spoofed Host header does not change the link.
+
+### AUTHN-07 — Controls cannot be bypassed via alternate authentication paths
+
+- **Classification:** Kingdom K3 Security Features (inconsistent controls) · STRIDE S, E · CWE-288, CWE-424 · OWASP A07:2021 · a *flaw* (parallel paths) or *bug*
+- **Course:**
+  - Lab 9 Task 2.1:
+    - Login validation was added in a wrapper `POST /public/login-check` that forwards to `/public/login`.
+    - Spring Security still processes `POST /public/login` directly ("with the configuration `.loginPage("/public/login")`, POST requests to this URL are always permitted"), so Burp skipped the validation.
+    - The fix was `BlockLoginPostRequestFilter`: reject client POSTs (`DispatcherType.REQUEST`) to `/public/login` before `UsernamePasswordAuthenticationFilter`.
+    - Lesson: "implementing security features can be tricky … importance of understanding the underlying framework".
+  - Lab 9: throttling was required in both the web login and the REST `AuthController`.
+  - L09 s.7: the API must have "the same security level" as the SSR app (v07 shares `Marketplace-common`).
+- **Applies when:** more than one path authenticates or reaches the credential check: web + API + mobile, framework default endpoints, legacy API versions, SSO + local login, Basic + form, magic links, remember-me, impersonation.
+- **Look for:**
+  - Wrapper controllers that validate or throttle and then `forward:` to, or call, the framework login, while the framework endpoint (`loginProcessingUrl`, `/login`, `/j_security_check`, `/api/auth/token`, `/oauth/token`) stays directly reachable.
+  - Unequal controls across parallel mechanisms:
+    - the form login is throttled but HTTP Basic, `/api/v1/login` or the mobile endpoint is not;
+    - a local password login still works where SSO is mandatory;
+    - MFA is enforced in the web flow but not at API token issuance.
+  - Multiple `SecurityFilterChain`s or middleware stacks where one lacks the filter.
+  - Alternative identity proofs that skip checks: magic-link login, remember-me, impersonation/"login as", OAuth account linking, auto-login after registration or reset.
+- **Language hints:**
+  - Java/Spring:
+    - `formLogin().loginPage()`/`loginProcessingUrl()`;
+    - `.httpBasic()` left enabled next to `.formLogin()`;
+    - `@Order` of `SecurityFilterChain` beans;
+    - `SwitchUserFilter`.
+  - Node: two routers mounting different login handlers; `passport.authenticate('basic')` next to `'local'`.
+  - Python: `django.contrib.auth.urls` plus a custom login view; DRF `ObtainAuthToken` next to session login.
+  - PHP/Laravel: Fortify routes plus custom routes; Sanctum token issuance endpoint.
+  - Go: the same handler registered in two route groups with different middleware.
+  - C#: Identity UI (`/Identity/Account/Login`) plus a custom `/api/login`; `MapIdentityApi` endpoints.
+  - Ruby: Devise `database_authenticatable` plus a custom API token login; Doorkeeper password grant.
+- **Pass criteria:**
+  - Every path that ends in an authenticated principal enforces the same validation, throttling, MFA, lockout and logging.
+  - Unused framework default endpoints are disabled or blocked.
+  - Verification lives in one shared component.
+- **Verify before reporting:**
+  - The alternate endpoint is enabled in production config and reachable.
+  - CSRF protection on the form login is not a control here: the attacker uses their own client.
+- **Secure pattern:** Put controls into the framework pipeline on the real processing URL (filters, handlers, events) instead of wrapper endpoints, or block direct client access (Lab 9 filter). Use one `AuthService` shared by web and API.
+- **Insufficient fixes / anti-patterns:**
+  - Validation in a controller "in front of" the framework.
+  - Removing a path only from the UI.
+- **Rating hints:** Inherits the rating of the bypassed control: bypassed throttling → AUTHN-04 rating; bypassed MFA → High.
+- **Fix constraints (for remediation tasks):**
+  - Keep existing API and mobile clients working: add the missing controls rather than removing paths that clients depend on.
+  - Regression test: send requests directly to every login/token URL and assert identical validation, throttling and MFA behaviour.
+
+### AUTHN-08 — Identity is not derived from spoofable client-controlled data
+
+- **Classification:** Kingdom K2 API Abuse (wrong security assumptions) / K7 Encapsulation (hidden fields) · STRIDE S · CWE-290, CWE-350, CWE-565, CWE-642, CWE-807 · OWASP A07:2021, A04:2021 · typically a *flaw*
+- **Course:**
+  - L03 s.11 K2: a reverse-DNS host-name allow-list (`getHostName`, `gethostbyaddr`) — "DNS is (usually) not secure".
+  - L03 s.18 K7: an authorization level kept in a hidden field and modified by the attacker — "session state information should only be maintained on the server".
+  - Lab 8 Ch4:
+    - The WAF trusts backend-set cookies `LOGON=ok` and `MOD_BUT_Username=<user>`.
+    - CRLF injection in `lang` forged them → admin without a password.
+    - Fix: sign them (HMAC verified by the WAF) or use opaque server-side session IDs, and strip client-supplied copies at the edge.
+  - L09 / Lab 9: the current user always comes from the server-side security context (`UtilityService`), never from request data.
+- **Applies when:** authentication or the "current user" depends on anything other than a verified credential, session or token.
+- **Look for:**
+  - Identity headers without an enforced trust boundary, i.e. no proof that only the proxy can set them:
+    - `X-User`, `X-Remote-User`, `X-Authenticated-User`, `X-Forwarded-User`, `REMOTE_USER`, `X-Client-Cert`;
+    - a trust boundary means the proxy strips client copies and the app is only reachable via the proxy or over mTLS.
+  - Spoofable address-based checks:
+    - IP allow-lists or "trusted network" logins that read `X-Forwarded-For`/`X-Real-IP` without trusted-proxy config;
+    - reverse DNS (`getHostName`, `gethostbyaddr`, `request.getRemoteHost()`);
+    - `Referer`/`Origin` used as authentication.
+  - Identity or role in unsigned cookies, parameters or hidden fields (`user_id=`, `role=admin`, `isLoggedIn=true`, `authLevel`). Also `user_id` taken from the body for "current user" operations.
+  - Pseudo-signatures: an unkeyed hash, `base64(user:timestamp)`, or a "signature" the client can recompute.
+- **Language hints:**
+  - Java/Spring: `RequestHeaderAuthenticationFilter`/`PreAuthenticatedAuthenticationProvider` (safe only behind a stripping proxy); `server.forward-headers-strategy`/`ForwardedHeaderFilter`; `getHostName()`.
+  - Node: `app.set('trust proxy', true)` (trusts every hop); `req.headers['x-user']`; `req.cookies.userId` without `signedCookies`.
+  - Python: Django `RemoteUserMiddleware`/`RemoteUserBackend`, `request.META['HTTP_X_FORWARDED_FOR']`; Flask `request.headers['X-User']`.
+  - PHP: `$_SERVER['HTTP_X_FORWARDED_FOR']`, `$_SERVER['HTTP_X_USER']`, `$_COOKIE['role']`.
+  - Go: `r.Header.Get("X-User")`; `r.RemoteAddr` behind proxies.
+  - C#: `ForwardedHeadersOptions` without `KnownProxies`/`KnownNetworks`; `Request.Headers["X-User"]`.
+  - Ruby: `request.remote_ip` vs `config.action_dispatch.trusted_proxies`; `cookies[:user_id]` (unsigned) vs `cookies.signed`/`cookies.encrypted`.
+- **Pass criteria:**
+  - Identity comes only from a verified credential, a server-side session, or a cryptographically verified token or assertion.
+  - Proxy-asserted identity is accepted only with an enforced, documented trust boundary.
+  - No identity or role lives in client-modifiable state.
+- **Verify before reporting:**
+  - Check the deployment topology (ingress, compose, k8s manifests): is the app reachable only through the proxy that sets and strips the header?
+  - IP allow-lists used *in addition to* authentication are defense in depth (lower severity).
+- **Secure pattern:** Opaque server-side session or signed token; mTLS or signed headers (HMAC/JWT from the gateway) between gateway and app; Rails `cookies.encrypted`, Express `signedCookies` with a strong key.
+- **Insufficient fixes / anti-patterns:**
+  - "The header can only come from our WAF" without network enforcement.
+  - Filtering CR/LF in only one parameter (Lab 8 Ch4).
+  - Trusting DNS names.
+- **Rating hints:** Once known, forging identity is trivial → likelihood High; impact Very High (any user incl. admin).
+- **Fix constraints (for remediation tasks):**
+  - Keep SSO/gateway integration: add verification (shared secret/HMAC, mTLS, signed assertion) rather than removing it.
+  - Regression test: a forged header or cookie sent directly to the app → unauthenticated.
+
+### AUTHN-09 — No username enumeration (messages, status codes, timing, side flows)
+
+- **Classification:** Kingdom K5 Error Handling (information leakage) / K4 Time and State (timing) · STRIDE I · CWE-204, CWE-203, CWE-208 · OWASP A07:2021 · typically a *bug* (a *flaw* when designed in)
+- **Course:**
+  - L04 P2 s.4: login behaves differently for existing and non-existing usernames — "not only content, but also response time". Registration says "name already taken".
+  - L04 P2 s.7: Intruder outliers in status code or length. Example: both cases return 302, but to `/` vs `/public/login?error=true` (23 bytes difference).
+  - L04 P2 s.8: generic "login not successful, please try again" + CAPTCHA during account creation.
+  - Lab 4.2: enumeration via message, length or timing, followed by password guessing.
+  - Lab 3.3: the UI shows the same text, but the API response differs (`Invalid user or password` vs `Error during login`) → oracle.
+  - L08/L09: the Marketplace uses "Invalid username or password" / "Username or password wrong.".
+  - Lab 9: the throttling "blocked" message appears only for existing users (a spec trade-off).
+  - L04 P3 (Fortify): even "Access Denied" can reveal that a user exists.
+- **Applies when:** login, registration, password reset, MFA, invitation or account-lookup features exist.
+- **Look for:**
+  - Distinct messages, error codes, HTTP statuses, redirect targets or JSON shapes for unknown user vs wrong password vs disabled/locked/unverified account.
+  - An early return before password hashing when the user does not exist (bcrypt ≈ tens to hundreds of ms vs ~1 ms) [quantification added], or DB writes only for existing users.
+  - Reset, registration, "resend confirmation" or MFA endpoints confirming existence; `"exists": true` fields; GraphQL error messages.
+  - Throttling or lockout messages that appear only for existing accounts.
+  - Usernames that are public anyway (forum handles, auction sellers) — this lowers severity.
+- **Language hints:**
+  - Java/Spring: `DaoAuthenticationProvider` (default `hideUserNotFoundExceptions=true`, and it encodes a dummy password for unknown users to mitigate timing). Findings come from custom providers or failure handlers that distinguish `UsernameNotFoundException`, `LockedException` or `DisabledException`.
+  - Node: Passport `done(null, false, { message: 'Unknown user' })` vs `'Incorrect password'`; an early `return` before `bcrypt.compare`.
+  - Python: Django `ModelBackend` runs the hasher for unknown users; custom backends often don't. DRF serializer messages.
+  - PHP/Laravel: `Auth::attempt` + the generic `auth.failed` is fine; custom `if (!$user) return 'no such user'` is not.
+  - Go: `if user == nil { return errUserNotFound }` before `bcrypt.CompareHashAndPassword`.
+  - C#: `FindByNameAsync(...) == null` → a distinct `ModelState` error; `SignInResult.IsNotAllowed`/`IsLockedOut` surfaced verbatim.
+  - Ruby: Devise `config.paranoid = true` (generic messages in recoverable/confirmable/unlockable flows); custom `User.find_by(email:)` early returns.
+- **Pass criteria:**
+  - Identical message, status, redirect and response shape for every failure reason.
+  - Comparable timing (dummy hash for unknown users).
+  - Generic reset responses.
+  - Where existence must be disclosed (registration), the endpoint is rate-limited or CAPTCHA-protected.
+  - Throttling messages do not leak existence, or the trade-off is documented and rate-limited.
+- **Verify before reporting:**
+  - Are usernames public anyway, or are e-mail addresses not the login identifier?
+  - Is the difference measurable? Timing over the Internet "may be difficult", but locally or on a LAN it is often possible [L03 s.22].
+  - Framework defaults are often already safe.
+- **Secure pattern:**
+  - One failure path: `throw new BadCredentialsException("Invalid username or password")`.
+  - Dummy-hash verification for missing users.
+  - Reset response: "If an account exists, we sent an e-mail", same status, with mail sent asynchronously.
+- **Insufficient fixes / anti-patterns:**
+  - The same UI text with a different API body, status or length (Lab 3.3).
+  - "Did you mean …?" hints.
+- **Rating hints:**
+  - On its own Low/Moderate (information disclosure).
+  - It raises the likelihood of AUTHN-04 attacks (the Lab 4.2 chain) → Moderate when combined with weak throttling.
+  - Higher where account existence itself is sensitive (health, dating).
+- **Fix constraints (for remediation tasks):**
+  - Registration may still say "taken" (course accepts it with CAPTCHA/rate limiting).
+  - Send e-mails asynchronously to equalise timing.
+  - Regression tests:
+    - compare status, body and length for known vs unknown users;
+    - timing test with tolerance.
+
+### AUTHN-10 — Password change and sensitive account changes require re-authentication
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E, T · CWE-620, CWE-306, CWE-640 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Course:**
+  - Lab 9 Task 1.3:
+    - "Account Settings" asked only for the new password — insecure design (a hijacked session or unlocked computer → permanent takeover).
+    - Fix: add `currentPassword` with Bean Validation and run `passwordEncoder.matches(current, user.getPasswordHash())` before `passwordEncoder.encode(new)`.
+    - The user comes from `utilityService.getUsernameOfAuthenticatedUser()`, not from the request.
+    - Typing the new password twice is reasonable.
+  - L04 App s.8: a change form with the old password pre-filled — "The password should NEVER flow from server to client".
+  - L04 P2 s.9 notes: authentication info "could be added with less authentication" (Apple/Amazon chain).
+- **Applies when:** users can change password, e-mail, phone, MFA or recovery settings, or delete the account.
+- **Look for:**
+  - Change handlers without a current-password check or a recent re-authentication / MFA step-up.
+  - E-mail or phone changes with no re-authentication and no confirmation sent to the old address.
+  - The target user taken from the request (`userId` in body or path) instead of the session principal (also an AUTHZ IDOR).
+  - The new password not checked against the policy (AUTHN-11), or hashed differently from registration (AUTHN-03).
+  - The change endpoint not throttled against current-password guessing (AUTHN-04), or not CSRF-protected (WEB).
+  - Other sessions and refresh tokens not revoked after the change (SESS) [added].
+- **Language hints:**
+  - Java/Spring: custom services must call `passwordEncoder.matches(current, hash)` (Lab 9); `UserDetailsManager.changePassword(old, new)`.
+  - Node: custom handlers — look for verification of `currentPassword` before `hash(newPassword)`.
+  - Python: Django `PasswordChangeForm` requires the old password; `SetPasswordForm` does not and is meant only for reset. `update_session_auth_hash` keeps the current session while other sessions are invalidated.
+  - PHP/Laravel: the `current_password` validation rule; `Auth::logoutOtherDevices($password)`.
+  - Go: custom — check for `bcrypt.CompareHashAndPassword` on the current password.
+  - C#: `UserManager.ChangePasswordAsync(user, current, new)`. Using `RemovePasswordAsync` + `AddPasswordAsync`, or `ResetPasswordAsync`, for a self-service change skips the check. `UpdateSecurityStampAsync` revokes cookies.
+  - Ruby: Devise `update_with_password` (requires `current_password`) vs `update_without_password`; Rails 7.1+ `password_challenge` with `has_secure_password`.
+- **Pass criteria:**
+  - Password, e-mail and MFA changes require the current password or a fresh re-authentication, and operate on the authenticated principal.
+  - The new password is validated and hashed exactly like at registration.
+  - The user is notified and other sessions are revoked [added].
+- **Verify before reporting:**
+  - SSO-only accounts with no local password → `na`.
+  - Admin-initiated resets are a separate flow (AUTHZ + audit).
+- **Secure pattern:** Lab 9 `UserService.changePassword`: `if (!encoder.matches(dto.getCurrentPassword(), user.getPasswordHash())) return false; user.setPasswordHash(encoder.encode(dto.getNewPassword()));`, with `@NotNull @Size` on both fields.
+- **Insufficient fixes / anti-patterns:**
+  - Pre-filled password fields.
+  - Relying on CSRF protection alone: it does not help against a hijacked session or an unattended device.
+- **Rating hints:** Likelihood Moderate (needs a hijacked session, an unattended device, or XSS). Impact High (permanent takeover, owner locked out).
+- **Fix constraints (for remediation tasks):**
+  - Keep the form and endpoint. API clients must now send the current password — coordinate or version the API.
+  - Regression tests:
+    - a change without the current password, or with a wrong one → rejected;
+    - with the correct one → succeeds, and the old password no longer works;
+    - other sessions are invalidated.
+
+### AUTHN-11 — Password policy enforced server-side
+
+- **Classification:** Kingdom K3 Security Features (weak passwords) · STRIDE S · CWE-521, CWE-1391 · OWASP A07:2021 · typically a *flaw*
+- **Course:**
+  - L04 P2 s.8: e.g. ≥10 characters with ≥1 capital letter, digit and special character, checked against a list of "the most common 1'000'000 passwords" (qwertz, 123456, password).
+  - L09 s.25 notes: real systems use a minimum of ~12 + complexity on registration and password change. The Marketplace's 4 is demo-only; Lab 9 calls min 4 "not reasonable in practice".
+  - L06 S06-24: *enforce* quality (don't just tell users) and assist with a strength meter.
+  - L06 S06-5/6: "test" and "password" accepted + unlimited attempts → high.
+  - L10 R8: "The system must enforce strong user passwords to prevent password guessing and cracking attacks".
+  - L11: enforcing minimum password strength as a cost-effective measure.
+  - Lab 8 Ch3: the pattern `Word1Word2XX` was cracked with a targeted wordlist + rules.
+- **Applies when:** users choose passwords in the application (registration, change, reset, admin-created accounts, API user creation).
+- **Look for:**
+  - Policy checks missing on some password-setting paths (e.g. only on registration).
+  - Client-side-only checks (`minlength`, `pattern`, Angular `Validators`); the course requires server-side validation.
+  - A minimum length <10.
+  - A maximum length that is too short (<64) or silent truncation [added].
+  - No common or breached-password blocklist.
+  - Password equal to the username or e-mail allowed.
+  - Admin or bulk-import creation bypassing the policy.
+- **Language hints:**
+  - Java/Spring: Bean Validation `@Size(min = …)` or a custom `@ValidPassword` (e.g. Passay) on DTOs used with `@Valid`.
+  - Node: `zod`/`joi` schemas and `zxcvbn` executed on the server.
+  - Python:
+    - Django `AUTH_PASSWORD_VALIDATORS` (`MinimumLengthValidator` default 8, `CommonPasswordValidator`, `UserAttributeSimilarityValidator`, `NumericPasswordValidator`). An empty list means no policy.
+    - Validators run in forms and `validate_password()`, **not** in `create_user()`/`set_password()`.
+  - PHP/Laravel: `Password::min(12)->mixedCase()->numbers()->symbols()->uncompromised()`.
+  - Go: custom checks — confirm they run on every path.
+  - C#: `IdentityOptions.Password` (`RequiredLength` default 6, `RequireDigit`, `RequireNonAlphanumeric`, `RequireUppercase`, `RequiredUniqueChars`).
+  - Ruby: Devise `config.password_length` (default 6..128); `validates :password, length: { minimum: 12 }`. `has_secure_password` only enforces the 72-byte maximum.
+- **Pass criteria:**
+  - **pass:**
+    - A server-side policy on every password-setting path.
+    - Minimum length ≥10 (course; ≥12 recommended in L09).
+    - A common/breached-password blocklist.
+    - Either the taught composition rules, or [added] a NIST SP 800-63B rev. 4-style length-based policy: ≥15 characters for password-only, ≥8 with MFA, blocklist, no composition rules, no periodic expiry.
+  - **partial:** no blocklist.
+  - **fail:** a minimum below 8, or client-side checks only.
+- **Verify before reporting:**
+  - Passwords managed by an IdP → `na`.
+  - Framework validators may be configured but bypassed by custom creation code.
+- **Secure pattern:** One `PasswordPolicy` service used by registration, change, reset and admin create; a blocklist (top 1,000,000, or a breached-password k-anonymity API [added]); a strength meter in the UI as assistance only.
+- **Insufficient fixes / anti-patterns:**
+  - UI-only validation.
+  - Only "telling" users.
+  - Forced periodic rotation [added, NIST].
+  - Low maximum lengths.
+- **Rating hints:** Alone Moderate. High combined with missing throttling (L06 example). Also drives offline-cracking risk (Lab 8 Ch3).
+- **Fix constraints (for remediation tasks):**
+  - Existing users with weak passwords must still log in. Enforce the policy at the next change, optionally prompting after a blocklist hit at login [added].
+  - Regression test: short or common passwords are rejected server-side on every path (registration, change, reset, admin/API create) via direct HTTP calls.
+
+### AUTHN-12 — Credentials only via POST over HTTPS; suitable login mechanism and logout
+
+- **Classification:** Kingdom K3 Security Features (insecure transport/usage) · STRIDE I, S · CWE-319, CWE-523, CWE-598 · OWASP A02:2021, A07:2021 · a *flaw* or *bug*
+- **Course:**
+  - L08 (v04), HTTP BASIC (`.httpBasic(withDefaults())`):
+    - 401 → `Authorization: Basic YWxpY2U6cmFiYml0` is sent with every request;
+    - "no simple way to log out … unless … closing the browser";
+    - Digest can be downgraded to BASIC by a MITM;
+    - "all variants should only be used over HTTPS".
+  - L08 (v04), FORM login + sessions is "the preferred authentication method today":
+    - "GET should never be used for login requests" (shoulder surfing, logged URLs, shared URLs);
+    - logout via `POST /logout` (state-changing, CSRF-protectable).
+  - L09 s.21: sending username+password with every REST request is "a bad idea" (bcrypt per request) → authenticate once, then use a token.
+  - L08 v01 / L09 s.11: HTTPS only, TLS 1.3; HTTP→HTTPS redirect for the web app, but no HTTP listener at all for APIs.
+  - Lab 1: HTTP Basic over plain HTTP.
+  - L04 App s.3–4: the same resources reachable via `http://` and `https://`.
+- **Applies when:** the app has an interactive login or accepts credentials from clients.
+- **Look for:**
+  - Credentials in URLs:
+    - login forms with `method="get"` or no method;
+    - credentials read from query parameters;
+    - `?password=` / `?api_key=` in API calls.
+  - Login form `action` or API base URLs with `http://`; a login page served over HTTP posting to HTTPS (the page itself can be manipulated) [added].
+  - HTTP Basic or Digest for browser-facing apps; a password sent on every API call instead of a token.
+  - Missing logout:
+    - no logout at all;
+    - logout via a GET link;
+    - logout that only clears client state (server-side invalidation → SESS-06).
+- **Language hints:**
+  - Java/Spring: `.httpBasic(` in browser chains; `@GetMapping("/login")` reading credentials; `logoutRequestMatcher(new AntPathRequestMatcher("/logout", "GET"))`.
+  - Node: `app.get('/login', …)` with `req.query.password`; the `basic-auth` package for browser apps.
+  - Python: `request.GET['password']`, `request.args['password']`; Django `LogoutView` via GET (removed in 5.0).
+  - PHP/Laravel: `$_GET['password']`, `$_REQUEST`; `Route::get('logout', …)`.
+  - Go: `r.URL.Query().Get("password")`; `r.BasicAuth()` for browser apps.
+  - C#: `[HttpGet]` login actions taking credentials; Basic-auth handlers on browser-facing endpoints.
+  - Ruby: `http_basic_authenticate_with` for user-facing pages; Devise `config.sign_out_via` (default `:delete`) changed to `:get`.
+- **Pass criteria:**
+  - Credentials travel only in POST bodies (or the `Authorization` header for machine clients) over TLS-only endpoints.
+  - Interactive apps use form/session or OIDC login, not Basic/Digest.
+  - APIs exchange credentials once for a token.
+  - A server-side logout exists and is invoked via POST (CSRF-protected).
+- **Verify before reporting:**
+  - TLS may terminate at a proxy (check infra config). Pure TLS configuration findings belong to CRYPTO.
+  - Machine-to-machine Basic over TLS with strong random credentials is acceptable [added].
+- **Secure pattern:** L08 `formLogin(f -> f.loginPage("/public/login").failureUrl("/public/login?error=true").permitAll())`, `<form th:action="@{/public/login}" method="post">`, `logout(l -> l.logoutSuccessUrl(...))` with a POST form.
+- **Insufficient fixes / anti-patterns:**
+  - Offering an HTTP→HTTPS redirect for APIs [L09 s.11].
+  - POSTing credentials but echoing them into redirect URLs.
+- **Rating hints:** Credentials in URLs leak via logs, Referer and history (likelihood Moderate, impact High). Basic auth for browsers (no logout) is Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Keep machine clients working: accept the header and deprecate the query parameter with a sunset date.
+  - Regression tests:
+    - GET login → 405;
+    - credentials never appear in access logs;
+    - logout requires POST + CSRF token.
+
+### AUTHN-13 — Service-to-service, API-key and webhook authentication
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T · CWE-306, CWE-345, CWE-347, CWE-294, CWE-798 · OWASP A07:2021, A08:2021, API2:2023 · typically a *flaw*
+- **Course:**
+  - L10:
+    - "all servers can reach the DB, so the DB must authenticate the web app";
+    - the web app "might be spoofed" across a trust boundary;
+    - S applies to processes.
+  - L06 S06-8/9: soft internal servers and cleartext internal traffic are a single layer only.
+  - L06 S06-10: "Are internal-only endpoints still authenticated …, or do they rely on network position alone?".
+  - L04 App s.27–31: server-to-server APIs are equally attackable; stateless APIs need "some sort of secure «authentication token»".
+  - L07: HMAC (`Mac.getInstance("HmacSHA256")`). JSSE authenticates only the server by default, and does not check host name or CN.
+  - Lab 8 Ch4: unsigned trust cookies between WAF and backend → "sign them (HMAC the WAF verifies)".
+  - Lab 3.5: an internal endpoint exposed secrets via SSRF.
+- **Applies when:** the system offers endpoints for other services or partners (internal APIs, microservices, webhook receivers, callbacks, queue consumers, job triggers) or issues/uses API keys or client credentials.
+- **Look for:**
+  - Internal endpoints with no authentication at all; `0.0.0.0` binds; admin/sidecar ports.
+  - Webhook receivers [specifics added] that:
+    - don't verify the provider's signature;
+    - verify over re-serialised JSON instead of the raw body;
+    - compare with `==`;
+    - skip the timestamp/replay window;
+    - accept events when the signature header is missing.
+  - API keys [hashing/rotation added]:
+    - low entropy, or compared non-constant-time;
+    - stored in plaintext in the DB (store a hash);
+    - no scope, expiry or rotation;
+    - sent in the URL;
+    - shared across tenants or environments.
+  - API keys hard-coded in public clients (mobile apps, front-end JS) — these are not authentication.
+  - mTLS that is optional (`client-auth=want`), or no check of the peer identity (L07: JSSE only checks trust).
+  - Service tokens accepted without an audience check (a token for service A works at service B); JWT details → SESS.
+- **Language hints:**
+  - Java: `SSLServerSocket.setNeedClientAuth(true)`, `server.ssl.client-auth=need`; `Mac.getInstance("HmacSHA256")` + `MessageDigest.isEqual`.
+  - Node: `crypto.createHmac('sha256', secret).update(rawBody)` + `crypto.timingSafeEqual`; `express.raw({ type: 'application/json' })` on the webhook route; `stripe.webhooks.constructEvent(rawBody, sig, secret)`.
+  - Python: `hmac.new(secret, request.get_data(), hashlib.sha256)` + `hmac.compare_digest`; `stripe.Webhook.construct_event`.
+  - PHP: `hash_hmac('sha256', file_get_contents('php://input'), $secret)` + `hash_equals`.
+  - Go: `hmac.New(sha256.New, key)` + `hmac.Equal`; `tls.Config{ClientAuth: tls.RequireAndVerifyClientCert}`.
+  - C#: `HMACSHA256` + `CryptographicOperations.FixedTimeEquals`; Kestrel `ClientCertificateMode.RequireCertificate`.
+  - Ruby: `OpenSSL::HMAC.hexdigest('SHA256', secret, request.raw_post)` + `ActiveSupport::SecurityUtils.secure_compare`.
+- **Pass criteria:**
+  - Every machine-facing endpoint authenticates the caller cryptographically, using one of:
+    - mTLS;
+    - signed requests (HMAC + timestamp);
+    - OAuth2 client credentials / signed JWT with an audience;
+    - high-entropy API keys that are stored hashed, compared in constant time, scoped and rotatable.
+  - Webhook signatures are verified over the raw body with a constant-time compare and a replay window.
+  - Any failure → reject.
+- **Verify before reporting:**
+  - A mesh or gateway may enforce mTLS (e.g. Istio `PeerAuthentication` mode STRICT in the manifests).
+  - Provider SDK verification helpers may already be in use.
+  - Endpoints that are truly unreachable externally are still reported as defense in depth (Low), per L06.
+- **Secure pattern:** `expected = HMAC(secret, timestamp + "." + rawBody)`; reject if `|now - timestamp| > 300 s` or `!constantTimeEquals(expected, received)`; keys come from a secret store.
+- **Insufficient fixes / anti-patterns:**
+  - IP allow-lists as the only control.
+  - One static "internal" token shared by all services.
+  - An optional signature check.
+  - HMAC over `JSON.stringify(req.body)`.
+- **Rating hints:** Spoofed events (e.g. "payment succeeded") or unauthenticated internal calls → impact High (integrity, financial). Likelihood Moderate–High depending on reachability.
+- **Fix constraints (for remediation tasks):**
+  - Coordinate with partners: accept old and new secrets during rotation.
+  - Keep endpoint URLs.
+  - Regression tests:
+    - unsigned, forged or replayed webhooks are rejected;
+    - the provider's sample payload is accepted.
+
+### AUTHN-14 — Secrets compared in constant time (no timing side channel)
+
+- **Classification:** Kingdom K4 Time and State (timing issue) · STRIDE I (→ S) · CWE-208, CWE-385 · OWASP A07:2021, A02:2021 · typically a *bug*
+- **Course:**
+  - L03 s.21–22 Exercise 2:
+    - `checkPassword` checks the length first, then returns at the first wrong character.
+    - "The duration of the password check depends on the number of correct characters" → left-to-right recovery (`a---` … `zhaw`), "much faster than a brute force attack".
+    - Exploitation is "difficult (esp. over the Internet), but … locally or within a LAN is often possible".
+    - Fix as taught: "always checking all characters".
+  - L06 S06-23: implement security-critical functions once (a single `checkPassword()`) and review them carefully.
+  - Lab 4.2 fix: constant-time behaviour.
+- **Applies when:** code compares a client-supplied secret with an expected value outside a vetted verify function. Examples: plaintext passwords, API keys, static bearer tokens, HMAC/webhook signatures, reset tokens, OTP codes, double-submit tokens, hand-written JWT signature checks.
+- **Look for:**
+  - `==`, `!=`, `===`, `equals(`, `compareTo(`, `strcmp`, `memcmp`, `Arrays.equals`, `bytes ==`, Go `string ==`, or hand-written loops with an early `return false`, applied to secrets.
+  - Length checks before the comparison.
+  - `WHERE token = ?` lookups on raw tokens [added]. The timing leak is usually negligible, but prefer a lookup by ID plus a constant-time compare of a hashed token.
+- **Language hints:**
+  - Java: `MessageDigest.isEqual(a, b)`.
+  - Node: `crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))` (throws on a length mismatch — compare fixed-length digests).
+  - Python: `hmac.compare_digest` / `secrets.compare_digest`.
+  - PHP: `hash_equals($known, $user)`.
+  - Go: `subtle.ConstantTimeCompare`, `hmac.Equal`.
+  - C#: `CryptographicOperations.FixedTimeEquals`.
+  - Ruby: `ActiveSupport::SecurityUtils.secure_compare`, `Rack::Utils.secure_compare`.
+  - Library verify functions (`passwordEncoder.matches`, `password_verify`, `bcrypt.compare`, `check_password`) are fine.
+- **Pass criteria:** Every client-supplied secret is compared with a constant-time primitive (ideally over fixed-length digests) or a library verify function. No plaintext password comparison exists at all (AUTHN-03).
+- **Verify before reporting:**
+  - The value really is secret: comparing usernames or public IDs is not a finding.
+  - Network noise lowers the likelihood but does not dismiss the finding [L03 s.22].
+- **Secure pattern:** `MessageDigest.isEqual(hmacSha256(key, expected), hmacSha256(key, received))`.
+- **Insufficient fixes / anti-patterns:**
+  - Random sleeps (noise averages out) [added].
+  - Comparing all characters but still returning early on a length mismatch (leaks the length; acceptable only for fixed-length digests).
+- **Rating hints:** Likelihood Low over the Internet, Moderate on a LAN or in a co-located cloud. Impact equals the secret's value (High for admin tokens or API keys) → usually Low–Moderate overall.
+- **Fix constraints (for remediation tasks):**
+  - A drop-in replacement. Make sure a length mismatch does not raise unhandled exceptions (Node).
+  - Regression test: unit tests for equal, unequal and different-length inputs.
+
+### AUTHN-15 — Multi-factor authentication for high-value accounts and actions
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-308, CWE-287, CWE-307 (OTP brute force) · OWASP A07:2021 · typically a *flaw* (requirement gap) or *bug* (MFA bypass)
+- **Course:**
+  - L02 s.12: requirement "Strong user authentication must be used" → control "two-factor authentication using a password combined with a biometric fingerprint".
+  - L10:
+    - when admin functions are added, a new requirements round yields "a 2nd factor for admins" plus a separate admin application;
+    - 2FA as a mitigation against phishing.
+  - L06 S06-20: security features such as 2FA are on by default.
+  - L06 S06-23: no opt-out from required 2FA.
+  - L06 S06-14: a downgrade to GSM 2G lets SMS 2FA codes leak.
+  - L11: choose cost-effective measures (password strength vs MFA).
+  - Implementation details below are [added].
+- **Applies when:** the app has admin/privileged accounts or handles money, health or other high-value data; requirements or the threat model call for strong authentication; or MFA is implemented.
+- **Look for:**
+  - Requirement vs implementation:
+    - privileged roles without a second factor;
+    - MFA optional where it is mandated;
+    - a user-controllable opt-out.
+  - MFA state machine:
+    - after the password step the session must be *partially* authenticated;
+    - protected endpoints and APIs must reject it, not just the UI redirect;
+    - API token issuance must require the second factor;
+    - step 2 must be bound to the same user and session (no `userId` parameter in step 2).
+  - OTP verification:
+    - throttled (6 digits = 10^6 codes → brute-forceable without limits);
+    - single-use (no replay within the time window);
+    - a small window (±1 step);
+    - a constant-time compare;
+    - seeds generated by a CSPRNG and stored protected.
+  - Backup codes: random, hashed and single-use.
+  - Disabling or resetting MFA requires re-authentication. "Remember this device" tokens are random, bounded and revocable.
+  - Weak factors (SMS/e-mail OTP) for admins; phishing-resistant WebAuthn/passkeys preferred for high-value roles.
+- **Language hints:**
+  - Java: custom provider/filter chains; OTP libraries (`java-otp`, `GoogleAuth`, `aerogear-otp`); WebAuthn4J.
+  - Node: `otplib`/`speakeasy` (`window` option), `@simplewebauthn/server`.
+  - Python: `pyotp` (`valid_window`), `django-otp` (`OTPMiddleware`, `otp_required`), `django-two-factor-auth`.
+  - PHP: `pragmarx/google2fa`; Laravel Fortify two-factor (`TwoFactorAuthenticatable`).
+  - Go: `pquerna/otp`, `go-webauthn`.
+  - C#: Identity `RequiresTwoFactor`, `TwoFactorAuthenticatorSignInAsync`, `GenerateNewTwoFactorRecoveryCodesAsync`.
+  - Ruby: `devise-two-factor` (`consumed_timestep` blocks replay), `rotp`, `webauthn-ruby`.
+- **Pass criteria:**
+  - MFA is enforced where required (at least for administrators and high-value operations).
+  - It cannot be skipped by calling post-login endpoints or the API directly.
+  - OTPs are throttled and single-use.
+  - Recovery and disable paths are not weaker than MFA itself.
+- **Verify before reporting:**
+  - MFA delegated to an IdP → check that the app requires it for admin areas, e.g. via the `acr`/`amr` claims [added].
+  - Absent MFA is a finding only where requirements or risk call for it. Rate it as a requirement gap, not a bug.
+- **Secure pattern:** A server-side `mfa_verified_at` in the session; a filter that blocks all routes except MFA verification and logout for partially authenticated sessions; OTP throttling as in AUTHN-04.
+- **Insufficient fixes / anti-patterns:**
+  - MFA only in the UI flow.
+  - Unthrottled OTP checks.
+  - A client-side `mfa=true` flag.
+  - "Remember device" forever.
+- **Rating hints:** No MFA for Internet-facing admin accounts of a high-value app → Moderate–High (impact Very High; likelihood depends on phishing exposure and password policy). An MFA bypass bug → High.
+- **Fix constraints (for remediation tasks):**
+  - Plan enrollment and recovery for existing users (grace period).
+  - Service accounts use machine authentication (AUTHN-13), not MFA.
+  - Regression tests:
+    - a partially authenticated session → 401/redirect on protected endpoints;
+    - OTP replay is rejected;
+    - repeated wrong OTPs are throttled.
+
+### AUTHN-16 — Passwords and hashes never flow back to clients or into logs
+
+- **Classification:** Kingdom K5 Error Handling / K7 Encapsulation · STRIDE I · CWE-200, CWE-213, CWE-522, CWE-532 · OWASP A02:2021, API3:2023 · typically a *bug*
+- **Course:**
+  - L04 App s.8: indicators of plaintext storage are a recovery mail with the original password and a change form with the old password pre-filled — "The password should NEVER flow from server to client".
+  - Lab 5.4: a user API returned (unsalted) password hashes, cracked with John → fix with minimal DTOs, never password or hash.
+  - L09 s.12: `@JsonIgnore` and purpose-specific DTOs (`Credentials`, `JWTRole`).
+  - L08 v01: SQLi returned `CONCAT_WS(" - ",Username,PasswordHash)`.
+- **Applies when:** user objects holding credential fields are serialized, rendered, mailed or logged.
+- **Look for:**
+  - Entities with `password`, `passwordHash`, `salt`, `otpSecret`, `apiKey`, `resetToken` or `remember_token` returned by APIs (`/me`, admin user lists, GraphQL types exposing every field) or rendered in templates.
+  - `toString()`/`__repr__` that include them.
+  - Request/body logging on login, registration or change endpoints; exception messages carrying credentials.
+  - `value="${user.password}"` in forms; e-mails containing passwords.
+- **Language hints:**
+  - Java: Jackson `@JsonIgnore` / `@JsonProperty(access = WRITE_ONLY)`; Lombok `@ToString.Exclude`; `CommonsRequestLoggingFilter.setIncludePayload(true)`.
+  - Node: `res.json(user)` with ORM documents (use Mongoose `select: false` or a `toJSON` transform); `morgan`/`pino-http` body serializers.
+  - Python: DRF `fields = '__all__'` on User, `password = serializers.CharField(write_only=True)`; Django `@sensitive_post_parameters`/`@sensitive_variables`.
+  - PHP/Laravel: the model `$hidden = ['password', 'remember_token']`.
+  - Go: struct tag `json:"-"`.
+  - C#: `[JsonIgnore]`; `HttpLogging` with `HttpLoggingFields.RequestBody`.
+  - Ruby: `config.filter_parameters += [:passw, :secret, :token, …]`; `as_json(except: [:password_digest])`.
+- **Pass criteria:** No response, page, e-mail or log contains plaintext passwords, password hashes, OTP seeds or credential tokens. The only exception is a freshly issued token handed to its owner.
+- **Verify before reporting:**
+  - Check for write-only DTO fields and central log filtering.
+  - Admin-only exposure of hashes still counts (offline cracking), but at lower likelihood.
+- **Secure pattern:** Response DTOs/allow-lists; parameter filtering in logging; password inputs never pre-filled (`autocomplete="new-password"`).
+- **Insufficient fixes / anti-patterns:**
+  - Masking in the UI while the API returns the hash.
+  - "It's over HTTPS".
+- **Rating hints:** Hashes exposed to every authenticated user → likelihood High; impact follows AUTHN-03 strength (fast hashes → High). Passwords in logs → Moderate (insiders, log-access attackers).
+- **Fix constraints (for remediation tasks):**
+  - Remove only the credential fields and keep the rest of the API contract.
+  - Log scrubbing must keep audit events.
+  - Regression tests:
+    - serializing a user yields no credential fields;
+    - log capture during login contains no password.
+
+### AUTHN-17 — Federated login (OAuth 2.0 / OIDC / SAML) validated correctly [added]
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-287, CWE-347, CWE-352 (login CSRF), CWE-601 · OWASP A07:2021 · a *bug* (custom glue) or *flaw* (identity mapping)
+- **Course:** L09 s.23 notes name a separate authentication server issuing JWTs and **OAuth 2.0** as alternatives (also used for social logins with Facebook/Google). The protocol is not covered further, so the checks below are [added]. JWT signature and claim mechanics are in SESS.
+- **Applies when:** the app is an OAuth2/OIDC client (social login, enterprise SSO) or a SAML service provider, or runs its own authorization server.
+- **Look for:**
+  - Callback protection:
+    - `state` missing or unchecked (login CSRF);
+    - no PKCE for public clients (SPA, mobile);
+    - no `nonce` check.
+  - ID tokens decoded but not validated (signature via JWKS, `iss`, `aud == client_id`, `exp`).
+  - Account identity:
+    - users identified by `email` instead of `iss` + `sub`;
+    - auto-linking or auto-provisioning on unverified e-mail (`email_verified` false) → account takeover.
+  - Token misuse:
+    - an access token issued for another client accepted as proof of identity (token substitution / missing audience);
+    - `redirect_uri` matching by prefix or wildcard;
+    - implicit flow;
+    - a client secret shipped in SPA or mobile code.
+  - SAML:
+    - custom XML-signature handling;
+    - unsigned assertions accepted;
+    - `Audience`, `Recipient` or `NotOnOrAfter` ignored;
+    - outdated libraries (signature wrapping).
+- **Language hints:**
+  - Java/Spring: `oauth2Login()`/`oauth2ResourceServer()` handle state, nonce and validation. The risk is custom `OidcUserService`/`OAuth2UserService` mapping by e-mail.
+  - Node: `openid-client` (`callback(…, { state, nonce, code_verifier })`); Passport OAuth strategies (`state: true`).
+  - Python: Authlib (`authorize_access_token()`, `parse_id_token`); `django-allauth` and `python-social-auth` (review auto-connect-by-e-mail settings).
+  - PHP/Laravel: Socialite — `->stateless()` disables `state`.
+  - Go: `golang.org/x/oauth2` + `coreos/go-oidc` `provider.Verifier(&oidc.Config{ClientID: id}).Verify(ctx, rawIDToken)`.
+  - C#: `AddOpenIdConnect` (`TokenValidationParameters`), Microsoft.Identity.Web.
+  - Ruby: OmniAuth (+ `omniauth-rails_csrf_protection`), `omniauth_openid_connect`, `ruby-saml` (keep current).
+- **Pass criteria:**
+  - A maintained library runs the protocol.
+  - `state`, PKCE and `nonce` are enforced.
+  - ID tokens are fully validated.
+  - Local accounts are keyed by `iss` + `sub`.
+  - E-mail-based linking happens only for verified e-mails from trusted IdPs.
+  - Redirect URIs are matched exactly.
+- **Verify before reporting:** Library defaults usually validate everything, so concentrate on custom callback code and user-mapping code.
+- **Secure pattern:** Authorization-code flow + PKCE, library-side verification, identity mapped by (`iss`, `sub`).
+- **Insufficient fixes / anti-patterns:**
+  - "The ID token came over TLS from the IdP, so decoding is enough" — only defensible for a direct back-channel response; prefer verification.
+  - `stateless()` for browser logins.
+- **Rating hints:** Account takeover via unverified-e-mail linking or token substitution → High/Very High. Missing `state` → Moderate (login CSRF).
+- **Fix constraints (for remediation tasks):**
+  - Existing linked accounts must keep working: migrate keys to `iss` + `sub` with a one-time mapping.
+  - Regression tests:
+    - a callback without or with the wrong `state` is rejected;
+    - an ID token with the wrong `aud` or an expired one is rejected;
+    - an unverified e-mail does not link to an existing account.
+
+## Course lessons & pitfalls (quick reference)
+- Broken authentication = attackers obtain credentials by guessing weak passwords or abusing password reset. Online attacks interact directly with the running application [L04 P2 s.3–4].
+- **Rate-limit, don't block.**
+  - Taught numbers: 3 failures → 60 s wait; permanent lockout enables DoS [L04 P2 s.8].
+  - Per-username throttling is "very effective", per-IP is weak, per-session is useless. Don't `sleep()`, track only existing usernames, and cover web *and* API [Lab 9].
+  - Spraying and Tor beat per-user or per-IP-only lockouts [Lab 1].
+- **Password quality.** ≥10 chars with capital/digit/special + a top-1,000,000 blocklist [L04 P2 s.8]; ~12 in practice [L09 s.25 notes]. Enforce it on the server; don't just advise [L06 S06-24].
+- **Storage ladder.** Plaintext < hash < salted hash < iterated salted hash (≥5,000 rounds, salt ≥64 bit) < bcrypt/scrypt/Argon2/PBKDF2 ("the best option") [L08; L04 App s.8]. bcrypt `$2a$12$` means cost 12. `sha256($salt.$pw)` was cracked with John [Lab 8 Ch3].
+- **Uniform failures.** Use one generic failure message ("login not successful, please try again") with comparable timing, and a CAPTCHA on registration [L04 P2 s.8; Lab 4.2]. Identical UI text with a different API response is still an oracle [Lab 3.3].
+- **Reset.** No self-service reset for e-banking. Otherwise use a non-guessable link or temporary password, single-use, ~10 min, and never mail the original password [L04 P2 s.9–10; App s.8]. A poorly designed reset is the textbook design flaw [L01/L03].
+- **Password change.** Changing the password requires the current one, and the user comes from the session [Lab 9 Task 1.3]. The password never flows from server to client [L04 App s.8].
+- **Login transport and mechanism.** Login only via POST over HTTPS. FORM + session is preferred; BASIC cannot log out and Digest can be downgraded [L08 v04]. APIs authenticate once, then use a token [L09 s.21].
+- **Know the framework.** A validation or throttling wrapper is bypassed while the framework's own login URL stays reachable [Lab 9 Task 2.1].
+- **Fail securely.** `isAdmin = true` + a swallowed exception = fail-open [L06 S06-12]. Omitting the password parameter must not lead to an insecure state [L10].
+- **Compare secrets in constant time.** Compare all characters (time-independent); timing attacks are realistic on a LAN [L03 s.21–22].
+- **No defaults or hard-coding.** No default passwords; hard-coded passwords in code are a known weakness [L06 S06-20; L03 s.21; L04 App s.14].
+- **No spoofable identity.** Never authenticate based on DNS names, plain headers or cookies; keep security state on the server [L03 s.11, s.18; Lab 8 Ch4].
+- **Strong authentication.** A strong-authentication requirement means 2FA; admin functions get a second factor; no opt-out [L02 s.12; L10; L06 S06-20/23].
+- **Weakest link first.** Weak passwords + unlimited attempts outranked the other pentest findings — fix those first [L06 S06-5/6].
+
+## Boundaries
+- **In scope**
+  - Who may prove an identity and how:
+    - route-level authentication enforcement;
+    - credential verification logic;
+    - password storage and policy;
+    - online-guessing protection;
+    - username enumeration;
+    - reset, change and re-authentication flows;
+    - default or backdoor credentials;
+    - alternate authentication paths;
+    - spoofable identity sources;
+    - machine/webhook authentication;
+    - MFA;
+    - federation glue;
+    - credential leakage in responses and logs.
+  - Constant-time comparison of any client-supplied secret.
+- **Out of scope** (other modules):
+  - **SESS** — everything after authentication:
+    - session ID generation and rotation;
+    - cookie attributes and timeouts;
+    - logout invalidation;
+    - JWT/bearer token signing, validation, storage and revocation.
+
+    AUTHN-12 checks only that a POST logout exists.
+  - **AUTHZ** — role, function-level and object-level access decisions. AUTHN-01 asks only "is the caller authenticated at all?".
+  - **WEB** — CSRF (including CSRF on login, logout and password change) and CORS.
+  - **XSS** — XSS that steals credentials.
+  - **INJ** — SQL/NoSQL/LDAP injection in login queries. AUTHN-02 records only the authentication-logic consequence.
+  - **CRYPTO** — general crypto algorithms, TLS configuration, encryption at rest.
+  - **DATA** — DB passwords, API keys and other secrets committed to the repository. AUTHN-05 covers only credentials that grant login to the application itself.
+  - **ERR** — general security logging and monitoring. AUTHN-04 only checks that failed logins are detectable; AUTHN-16 only covers credentials in logs.
+  - **CFG** — exposed management consoles and server default apps as a hardening topic. AUTHN-01/-05 cover only their missing authentication and default logins.

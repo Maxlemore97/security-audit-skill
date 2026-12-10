@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Merge auditor + verifier outputs of one audit run into candidates.json.
+
+Usage:  python3 merge_findings.py <run_dir>
+
+Reads   <run_dir>/raw/<MODULE>.json          (auditor outputs, see reference/finding-schema.md)
+        <run_dir>/raw/verify-<MODULE>.json   (verifier outputs, optional)
+Writes  <run_dir>/candidates.json
+Prints  a compact index (one line per finding) + duplicate hints + warnings, for the
+        orchestrator to write consolidation.json.
+
+Deterministic steps: schema sanity checks, CVSS 3.1 scoring, verifier verdicts,
+automatic de-duplication (same file + overlapping lines + same CWE/check),
+coverage aggregation. Stdlib only.
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lib_audit import (CONFIDENCES, SEV_RANK, SEVERITIES, as_list, compute_severity,  # noqa: E402
+                       dump_json, fingerprint, load_json, norm_path, primary_location,
+                       severity_from_cvss, similarity)
+
+CORRECTABLE = {"title", "description", "attack_scenario", "impact", "recommendation", "data_flow",
+               "evidence", "locations", "remediation", "security_requirement", "references", "threat_agent"}
+KNOWN_VERIFIER_KEYS = {"id", "verdict", "reasoning", "duplicate_of", "likelihood", "impact_rating", "cvss_vector",
+                       "owasp_rr", "severity", "severity_override", "confidence", "rating_rationale",
+                       "additional_locations", "remediation_notes", "corrections"}
+COVERAGE_RANK = {"fail": 0, "partial": 1, "not_verified": 2, "pass": 3, "na": 4}
+
+
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize_finding(f, module, warnings):
+    f = dict(f)
+    f.setdefault("module", module)
+    f["modules"] = sorted(set(as_list(f.get("modules")) + [f["module"]]))
+    f["title"] = (f.get("title") or "Untitled finding").strip()
+    f["cwe"] = [str(c).upper().replace("CWE ", "CWE-") for c in as_list(f.get("cwe"))]
+    f["owasp"] = as_list(f.get("owasp"))
+    f["stride"] = as_list(f.get("stride"))
+    locs = []
+    for loc in as_list(f.get("locations")):
+        if isinstance(loc, str):
+            path, _, line = loc.partition(":")
+            loc = {"file": path, "start_line": _int(line.split("-")[0]) if line else None}
+        loc = dict(loc)
+        loc["file"] = norm_path(loc.get("file"))
+        loc["start_line"] = _int(loc.get("start_line") or loc.get("line"))
+        loc["end_line"] = _int(loc.get("end_line")) or loc["start_line"]
+        locs.append(loc)
+    f["locations"] = locs
+    if not locs:
+        warnings.append("%s: finding has no locations" % f.get("id"))
+    ev = []
+    for e in as_list(f.get("evidence")):
+        if isinstance(e, str):
+            e = {"code": e}
+        e = dict(e)
+        if e.get("file"):
+            e["file"] = norm_path(e["file"])
+        ev.append(e)
+    f["evidence"] = ev
+    # severity: course risk matrix first, CVSS as secondary technical score
+    proposed = (f.get("severity") or "").lower()
+    f["severity_proposed"] = proposed if proposed in SEVERITIES else None
+    compute_severity(f, warnings)
+    if f["severity_proposed"] and f["severity_proposed"] != f["severity"]:
+        f.setdefault("notes", []).append("auditor proposed %s, %s gives %s" % (
+            f["severity_proposed"], f["severity_basis"], f["severity"]))
+    if not f.get("likelihood") or not f.get("impact_rating"):
+        warnings.append("%s: no likelihood/impact rating - severity falls back to %s" % (f.get("id"), f["severity_basis"]))
+    cvss_band = severity_from_cvss(f.get("cvss_score"))
+    if cvss_band and f["severity_basis"] == "risk-matrix" and abs(SEV_RANK[cvss_band] - SEV_RANK[f["severity"]]) >= 2:
+        warnings.append("%s: risk-matrix severity %s differs strongly from CVSS band %s - check rating" % (
+            f.get("id"), f["severity"], cvss_band))
+    f["confidence"] = (f.get("confidence") or "possible").lower()
+    if f["confidence"] not in CONFIDENCES:
+        f["confidence"] = "possible"
+    f.setdefault("remediation", {})
+    for key in ("description", "impact", "recommendation"):
+        if not f.get(key):
+            warnings.append("%s: missing '%s'" % (f.get("id"), key))
+    f["fingerprint"] = fingerprint(f)
+    return f
+
+
+def overlaps(a, b, slack=3):
+    la, lb = primary_location(a), primary_location(b)
+    if not la or not lb or la.get("file") != lb.get("file") or not la.get("file"):
+        return False
+    sa, ea = la.get("start_line"), la.get("end_line")
+    sb, eb = lb.get("start_line"), lb.get("end_line")
+    if None in (sa, sb):
+        return la.get("symbol") and la.get("symbol") == lb.get("symbol")
+    return sa <= (eb or sb) + slack and sb <= (ea or sa) + slack
+
+
+def same_issue(a, b, keep_separate=frozenset()):
+    if frozenset((a["id"], b["id"])) in keep_separate:
+        return False
+    if a["fingerprint"] == b["fingerprint"]:
+        return True
+    if not overlaps(a, b):
+        return False
+    return bool(set(a["cwe"]) & set(b["cwe"])) or a.get("check_id") == b.get("check_id")
+
+
+def absorb(keep, other):
+    keep["modules"] = sorted(set(keep["modules"]) | set(other["modules"]))
+    keep.setdefault("absorbed", []).append(other["id"])
+    known = {(l.get("file"), l.get("start_line")) for l in keep["locations"]}
+    for loc in other["locations"]:
+        if (loc.get("file"), loc.get("start_line")) not in known:
+            keep["locations"].append(loc)
+    keep["cwe"] = sorted(set(keep["cwe"]) | set(other["cwe"]))
+    keep["owasp"] = sorted(set(map(str, keep["owasp"])) | set(map(str, other["owasp"])))
+    if CONFIDENCES.index(other["confidence"]) < CONFIDENCES.index(keep["confidence"]):
+        keep["confidence"] = other["confidence"]
+
+
+def better(a, b):
+    """True if a should be kept over b."""
+    ka = (SEV_RANK[a["severity"]], -(a["cvss_score"] or 0), CONFIDENCES.index(a["confidence"]))
+    kb = (SEV_RANK[b["severity"]], -(b["cvss_score"] or 0), CONFIDENCES.index(b["confidence"]))
+    return ka <= kb
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__)
+        return 2
+    run = Path(sys.argv[1])
+    raw = run / "raw"
+    warnings, findings, rejected, positives, open_questions = [], [], [], [], []
+    coverage = {}
+    # consolidation.json (if the lead already wrote one) may veto automatic merges:
+    #   "keep_separate": [["RACE-003", "ERR-005"], ...]  -> re-run this script afterwards
+    cons = load_json(run / "consolidation.json", {}) or {}
+    keep_separate = {frozenset(map(str, pair)) for pair in as_list(cons.get("keep_separate")) if len(pair) == 2}
+    auto_merges = []
+    seen_ids = set()
+    auditor_files = sorted(p for p in raw.glob("*.json") if not p.name.startswith("verify-"))
+    if not auditor_files:
+        print("ERROR: no auditor outputs in %s" % raw, file=sys.stderr)
+        return 1
+
+    verdicts = {}
+    for vp in sorted(raw.glob("verify-*.json")):
+        data = load_json(vp, {}) or {}
+        for r in as_list(data.get("results")):
+            if r.get("id"):
+                verdicts[str(r["id"])] = r
+        for nf in as_list(data.get("new_findings")):
+            nf = dict(nf)
+            nf.setdefault("module", data.get("module", vp.stem.replace("verify-", "")))
+            nf.setdefault("found_by", "verifier")
+            nf.setdefault("_new_from_verifier", True)
+            findings.append(("verifier", nf))
+
+    for ap in auditor_files:
+        data = load_json(ap)
+        if not isinstance(data, dict):
+            warnings.append("%s: unreadable or not an object - skipped" % ap.name)
+            continue
+        module = str(data.get("module") or ap.stem).upper()
+        for f in as_list(data.get("findings")):
+            findings.append((module, f))
+        for c in as_list(data.get("coverage")):
+            cid = c.get("check_id")
+            if not cid:
+                continue
+            c = dict(c, module=module)
+            prev = coverage.get(cid)
+            if prev is None or COVERAGE_RANK.get(c.get("status"), 9) < COVERAGE_RANK.get(prev.get("status"), 9):
+                coverage[cid] = c
+        for p in as_list(data.get("positives")):
+            positives.append(dict(p, module=module))
+        for q in as_list(data.get("open_questions")):
+            open_questions.append({"module": module, "question": q})
+
+    normalized = []
+    counter = {}
+    for module, f in findings:
+        mod = str(f.get("module") or module).upper()
+        fid = str(f.get("id") or "")
+        if not fid or fid in seen_ids:
+            counter[mod] = counter.get(mod, 0) + 1
+            new_id = "%s-%03d" % (mod, counter[mod])
+            while new_id in seen_ids:
+                counter[mod] += 1
+                new_id = "%s-%03d" % (mod, counter[mod])
+            if fid:
+                warnings.append("duplicate id %s renamed to %s" % (fid, new_id))
+            fid = new_id
+        seen_ids.add(fid)
+        f = dict(f, id=fid)
+        nf = normalize_finding(f, mod, warnings)
+        v = verdicts.get(fid)
+        if v:
+            nf["verification"] = {k: v.get(k) for k in ("verdict", "reasoning", "duplicate_of") if v.get(k)}
+            before = (nf["severity"], nf.get("likelihood"), nf.get("impact_rating"), nf.get("cvss_vector"))
+            for key in ("likelihood", "impact_rating", "cvss_vector", "owasp_rr", "severity_override"):
+                if v.get(key):
+                    nf[key] = v[key]
+            if (v.get("severity") or "").lower() in SEVERITIES and not v.get("likelihood"):
+                nf["severity_override"] = v["severity"].lower()
+            compute_severity(nf, warnings)
+            after = (nf["severity"], nf.get("likelihood"), nf.get("impact_rating"), nf.get("cvss_vector"))
+            if after != before:
+                nf.setdefault("notes", []).append("verifier re-rated: %s/%s/%s -> %s/%s/%s" % (
+                    before[0], before[1], before[2], after[0], after[1], after[2]))
+            if v.get("rating_rationale"):
+                nf["rating_rationale"] = v["rating_rationale"]
+            # verifier text corrections (e.g. a refuted premise) replace the auditor's wording
+            corr = v.get("corrections") if isinstance(v.get("corrections"), dict) else {}
+            for key, val in corr.items():
+                if key in CORRECTABLE:
+                    if key == "remediation" and isinstance(val, dict):
+                        nf["remediation"] = dict(nf.get("remediation") or {}, **val)
+                    else:
+                        nf[key] = val
+                    nf.setdefault("notes", []).append("verifier corrected '%s'" % key)
+                else:
+                    warnings.append("%s: verifier correction for unsupported field '%s' ignored" % (fid, key))
+            extra = {k: val for k, val in v.items() if k not in KNOWN_VERIFIER_KEYS}
+            if extra:
+                nf["verification"]["extra"] = extra
+            if (v.get("confidence") or "").lower() in CONFIDENCES:
+                nf["confidence"] = v["confidence"].lower()
+            for loc in as_list(v.get("additional_locations")):
+                if isinstance(loc, dict):
+                    nf["locations"].append(dict(loc, file=norm_path(loc.get("file"))))
+            if v.get("remediation_notes"):
+                nf["remediation"]["verifier_notes"] = v["remediation_notes"]
+            verdict = (v.get("verdict") or "").lower()
+            if verdict == "false_positive":
+                rejected.append(nf)
+                continue
+            if verdict == "needs_runtime":
+                nf["confidence"] = "possible"
+            if verdict == "duplicate" and v.get("duplicate_of"):
+                nf["_dup_of"] = str(v["duplicate_of"])
+        elif not nf.get("_new_from_verifier"):
+            nf["verification"] = {"verdict": "unverified"}
+        normalized.append(nf)
+
+    # explicit duplicates from verifiers
+    by_id = {f["id"]: f for f in normalized}
+    kept = []
+    for f in normalized:
+        target = by_id.get(f.get("_dup_of", ""))
+        if target and target is not f:
+            absorb(target, f)
+        else:
+            kept.append(f)
+
+    # automatic de-duplication
+    kept.sort(key=lambda x: (SEV_RANK[x["severity"]], -(x["cvss_score"] or 0)))
+    merged = []
+    for f in kept:
+        for m in merged:
+            if same_issue(m, f, keep_separate):
+                if better(m, f):
+                    absorb(m, f)
+                    auto_merges.append((m["id"], f["id"]))
+                else:
+                    absorb(f, m)
+                    auto_merges.append((f["id"], m["id"]))
+                    merged[merged.index(m)] = f
+                break
+        else:
+            merged.append(f)
+
+    # possible duplicates (heuristic hint only)
+    hints = []
+    for i, a in enumerate(merged):
+        for b in merged[i + 1:]:
+            la, lb = primary_location(a), primary_location(b)
+            same_file = la.get("file") and la.get("file") == lb.get("file")
+            if (set(a["cwe"]) & set(b["cwe"]) and same_file) or similarity(a["title"], b["title"]) >= 0.6:
+                hints.append([a["id"], b["id"], "same CWE in same file" if same_file else "similar titles"])
+
+    merged.sort(key=lambda x: (SEV_RANK[x["severity"]], -(x["cvss_score"] or 0), x["id"]))
+    for f in merged:
+        f.pop("_dup_of", None)
+        f.pop("_new_from_verifier", None)
+    stats = {s: sum(1 for f in merged if f["severity"] == s) for s in SEVERITIES}
+    out = {
+        "auto_merges": [{"keep": a, "absorbed": b} for a, b in auto_merges],
+        "findings": merged,
+        "rejected": rejected,
+        "coverage": coverage,
+        "positives": positives,
+        "open_questions": open_questions,
+        "possible_duplicates": hints,
+        "stats": stats,
+        "warnings": warnings,
+    }
+    dump_json(out, run / "candidates.json")
+
+    print("candidates.json: %d findings (%s), %d rejected as false positive, %d coverage entries"
+          % (len(merged), ", ".join("%s %d" % (s, stats[s]) for s in SEVERITIES if stats[s]),
+             len(rejected), len(coverage)))
+    print("\nINDEX  id | severity | cvss | confidence | verdict | title | location")
+    for f in merged:
+        loc = primary_location(f)
+        print("  %s | %s | %s | %s | %s | %s | %s:%s" % (
+            f["id"], f["severity"], f["cvss_score"] if f["cvss_score"] is not None else "-",
+            f["confidence"], (f.get("verification") or {}).get("verdict", "-"), f["title"],
+            loc.get("file", "?"), loc.get("start_line") or ""))
+    if auto_merges:
+        print("\nAUTO-MERGED (keep <- absorbed). If two of these need different fixes, add the pair to")
+        print("consolidation.json \"keep_separate\" and re-run this script:")
+        for a, b in auto_merges:
+            print("  %s <- %s" % (a, b))
+    if hints:
+        print("\nPOSSIBLE DUPLICATES (decide in consolidation.json -> merge):")
+        for a, b, why in hints:
+            print("  %s ~ %s (%s)" % (a, b, why))
+    if warnings:
+        print("\nWARNINGS:")
+        for w in warnings[:80]:
+            print("  - " + w)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

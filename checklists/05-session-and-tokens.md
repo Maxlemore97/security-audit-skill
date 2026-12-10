@@ -1,0 +1,834 @@
+---
+id: SESS
+title: Session Management & Authentication Tokens
+version: 1.0
+applies_when: The project keeps authenticated state between requests — server-side sessions with cookies, client-side signed session cookies, remember-me cookies, or bearer/JWT/opaque tokens issued to browsers, SPAs, mobile apps or API clients.
+course_refs: L01 s.26; L03 K3, K4, K7, K* (s.12, s.14, s.18, s.19); L04 P2 s.3, s.11-19, s.25, s.31; L04 P3 s.29, s.36, s.45; L06 S06-10, S06-12; L07 S07-12, S07-16; L08 (Marketplace v04-v05: session handling & cookies); L09 s.7, s.11, s.20-24, s.28-30, s.36, s.53-59, s.64, s.66 (Marketplace v07); L10 (R3 banking app); Lab 3.5; Lab 4.3-4.6; Lab 5.3; Lab 8 Ch1, Ch6, Ch7, Ch8; Lab 9; Exam Q4b, Q4e
+standards: OWASP A07:2021; OWASP ASVS 4.0 V3 (Session Management, incl. V3.5 token-based sessions); OWASP API2:2023; RFC 7519/RFC 8725 (JWT BCP); CWE-384, CWE-330, CWE-331, CWE-613, CWE-614, CWE-1004, CWE-1275, CWE-598, CWE-347, CWE-321, CWE-798, CWE-922
+---
+
+# Session Management & Authentication Tokens
+
+## Mindset
+After login, "usually *only* the session ID identifies the session". Whoever holds or guesses it
+*is* the user, so session hijacking needs no password at all [L04 P2 s.11]. The course gives a
+concrete blueprint for a secure session, to be **verified for every technology** and copied when
+building one's own: a long random ID (≥128 bit), no expiry date, `HttpOnly` + `Secure` +
+`SameSite`, a new ID after authentication, the session destroyed at logout, and a short idle
+timeout [L08 v05; L04 P2 s.19]. Stateless REST APIs replace sessions with tokens. A token must be
+unforgeable, expiring, cheap to verify and ideally stateless; a JWT is only as secure as its key
+and its verification code [L09 s.21–24; Lab 8 Ch6/Ch7]. Security state belongs on the server
+[L03 s.18]. Client storage and transport choices only trade CSRF risk against XSS risk; none
+removes the need to prevent XSS [L09 s.53–59].
+
+## Hunting method
+1. **Identify every session model in use.** This can be a container/framework server-side session, a client-side signed cookie store (Flask, Rails `cookie_store`, `cookie-session`, ASP.NET auth cookie), remember-me, JWT/opaque bearer tokens, refresh tokens, or API keys. Web UI and API often use *different* models; note each one.
+2. **Locate ID/token generation.** Check the RNG, the length, and any custom `genid`/`generateToken` (SESS-01).
+3. **Locate JWT issuance and verification.** Grep `sign(`, `verify(`, `decode(`, `parse`, `Jwts.`, `jwt.`, `JWT::`, `TokenValidationParameters`. Note the library and version, the pinned algorithms, the key source, and the claims checked (SESS-02, -03, -10).
+4. **Read the cookie configuration.** Check framework properties and every manual `Set-Cookie`/`res.cookie`/`setcookie`/`new Cookie`. Also check the proxy/TLS-termination settings that decide the `Secure` flag (SESS-07, -08).
+5. **Walk the login, privilege-change, logout, password-change and account-disable handlers.** Look for ID rotation, server-side invalidation and token revocation (SESS-04, -06, -13).
+6. **Find the per-request source of identity and role.** Check filters, middleware and decorators: is the role looked up server-side or trusted from the token or client (SESS-05)?
+7. **Read the client code (SPA, mobile).** Check token storage, header vs cookie transport, `withCredentials`, tokens in URLs, and logout cleanup (SESS-08, -11).
+8. **Inspect the API security chain.** Check the session creation policy, mixed cookie/Basic/header schemes, and disabled CSRF (SESS-12).
+9. **Check timeout configuration and framework defaults** (SESS-09). Then mark every check pass / fail / partial / na / not_verified with file:line evidence, after confirming framework defaults and the deployment profile.
+
+## Checks
+
+### SESS-01 — Session IDs and opaque tokens are long and CSPRNG-generated
+
+- **Classification:** Kingdom K* Environment (web framework: weak session IDs) / K3 Security Features (insecure randomness) · STRIDE S · CWE-330, CWE-331, CWE-334, CWE-338, CWE-6 · OWASP A07:2021, A02:2021 · a *bug* (custom generator) or misconfiguration
+- **Course:**
+  - L03 s.19 K*: "insufficient session ID length or randomness (may allow session ID guessing attacks)".
+  - L03 s.12 K3: insecure PRNGs, or secure ones seeded predictably.
+  - L01 s.26: Planet Poker (seed = ms since midnight) and Netscape (time + PID + PPID).
+  - L04 P2 s.11–15:
+    - Only the session ID identifies the session.
+    - The weak cookie `WEAKID=15224-1586853887919` (counter + ms timestamp) → Burp Sequencer: "extremely poor", effective entropy **2 bits**. The strong example has **~115 bits**.
+    - "A single session ID can never really tell you anything about the randomness."
+    - "The first thing one should do is testing for weak session IDs."
+  - L04 P2 s.19: "≥128 bits entropy".
+  - L08 (v05): the Tomcat `JSESSIONID` is 16 bytes (128 bit), "long and random enough".
+  - L07 S07-12: `SecureRandom`; `java.util.Random` is "not intended for cryptographic applications".
+  - L09 s.21: tokens "cannot be forged or guessed".
+- **Applies when:** the app generates session IDs, remember-me tokens, opaque access/refresh tokens, API keys or device tokens itself, or configures the generator. Reset tokens → AUTHN-06; CSRF tokens → WEB.
+- **Look for:**
+  - Custom generators (`genid`, `SessionIdGenerator`, `generateToken()`, `newSessionId()`) and the RNG they use:
+    - non-cryptographic PRNGs: `Math.random`, `java.util.Random`, `ThreadLocalRandom`, C `rand()`, PHP `mt_rand`/`rand`/`lcg_value`/`uniqid`, Python `random.*`, Go `math/rand`, C# `System.Random`, Ruby `rand`/`Random.new`;
+    - seeds from time or PID (`setSeed(System.currentTimeMillis())`, `srand(time(NULL))`).
+  - Predictable building blocks, even when hashed afterwards: user ID, username, timestamp, counter, `hashCode()`, `md5(username + time)`.
+  - Short tokens (<16 random bytes), truncated random strings, time-based UUIDv1, name-based `UUID.nameUUIDFromBytes`.
+  - Configuration that weakens framework IDs (PHP `session.sid_length`, `session.sid_bits_per_character`, legacy `session.entropy_length`), or framework versions too old to be safe.
+- **Language hints:**
+  - Java:
+    - Container IDs (Tomcat `SessionIdGeneratorBase`: 16 bytes from `SecureRandom`) are fine.
+    - Good: `SecureRandom.nextBytes(new byte[32])`. `UUID.randomUUID()` gives 122 random bits.
+    - Bad: `new Random()`, `Math.random()`, `UUID.nameUUIDFromBytes(...)`.
+  - Node:
+    - express-session's default `genid` (`uid-safe`, 24 bytes) is fine.
+    - Good: `crypto.randomBytes(32)`, `crypto.randomUUID()`.
+    - Bad: a custom `genid: () => Date.now() + …`, `Math.random().toString(36)`, `uuid.v1()`.
+  - Python:
+    - Django and Flask-Session keys are fine.
+    - Good: `secrets.token_urlsafe(32)`.
+    - Bad: `random.choice/randint/random`, `uuid.uuid1()`.
+  - PHP:
+    - Native sessions need `session.sid_length` ≥32 with `sid_bits_per_character` ≥4 (the defaults give 128 bits; both INIs are deprecated in 8.4).
+    - Good: `random_bytes(32)`, Laravel `Str::random(40)`.
+    - Bad: `uniqid()`, `md5(uniqid())`, `mt_rand()`, `rand()`.
+  - Go:
+    - Good: `crypto/rand.Read`, `securecookie.GenerateRandomKey(32)`.
+    - Bad: `math/rand` (seeded or not).
+  - C#:
+    - Good: `RandomNumberGenerator.GetBytes(32)`.
+    - Bad: `new Random()`; also replace `Guid.NewGuid()` used as a secret token (not documented as a security token).
+  - Ruby:
+    - Good: `SecureRandom.hex(32)` / `urlsafe_base64` (Rack session IDs use `SecureRandom`).
+    - Bad: `rand`, `Random.new`, `Time.now.to_i`.
+- **Pass criteria:**
+  - **pass:** all session IDs and opaque tokens come from a CSPRNG with ≥128 bits of entropy (course), or from unmodified framework generators with secure defaults.
+  - **partial:** a CSPRNG-based UUIDv4 (122 bits) — slightly below the course threshold but practically unguessable [nuance added].
+  - **fail:** a non-CSPRNG, predictable inputs, or <~64 random bits.
+- **Verify before reporting:**
+  - The value is actually a bearer secret: DB keys, correlation IDs and public IDs are not.
+  - The framework default is really used (no custom `genid`).
+  - A predictable part combined with a strong random secret (`id:256-bit-random`) is fine.
+- **Secure pattern:** The framework's session management; `token = base64url(CSPRNG(32 bytes))`; persist only `sha256(token)` for long-lived tokens [added].
+- **Insufficient fixes / anti-patterns:**
+  - Hashing predictable input (`md5(user + time)` *looks* random but isn't).
+  - Seeding a CSPRNG with a constant or the time.
+  - Long but structured IDs.
+- **Rating hints:** Predictable IDs → arbitrary sessions can be hijacked without user interaction: likelihood High (scriptable), impact Very High → Very High. CSPRNG UUIDv4 → Low/informational.
+- **Fix constraints (for remediation tasks):**
+  - A new generator does not invalidate live sessions; old IDs simply expire.
+  - Persisted tokens (remember-me, API keys) stay valid until expiry, or force re-login with notice.
+  - Check DB column and cookie size limits.
+  - Regression tests:
+    - the generator is backed by a CSPRNG (inject and assert);
+    - encoded length ≥32 bytes of entropy;
+    - uniqueness sanity check over 10^5 samples.
+
+### SESS-02 — Token signature verified with a pinned algorithm (no alg=none, no algorithm confusion)
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T, E · CWE-347, CWE-345, CWE-327, CWE-287 · OWASP A02:2021, A07:2021, API2:2023 · typically a *bug*
+- **Course:**
+  - Lab 8 Ch6 (SCHOGGI):
+    - The JWT sits in an HttpOnly cookie `token`, header `{"typ":"JWT","alg":"HS256"}`, payload with `uid` and no role.
+    - The validator accepted `alg` `None`/`NONE`; only lowercase `none` was rejected → a **case-sensitivity bypass** of a partial blacklist.
+    - Setting `uid` to 102/105 gave another user's or admin access.
+    - Fix: pin the algorithm server-side, reject `none` in every spelling, and always verify the signature before trusting any claim.
+  - L09 s.22–24:
+    - `token = Base64(header).Base64(payload).Base64(MAC)`, `MAC = HMAC-SHA256(header + "." + payload, key)`.
+    - JJWT `Jwts.parser().verifyWith(KEY).build().parseSignedClaims(jwt)` "checks that the token has a valid format, that the signature is valid and that the token has not yet expired".
+    - Anything wrong → `null` → the request is treated as unauthenticated (s.28–30 filter).
+  - Lab 5.3: an API authorizing from JWT claims.
+  - Lab 9 tests: an invalid-signature JWT → 401.
+- **Applies when:** the app accepts JWT/JWS/JWE, PASETO, signed cookies or other self-contained tokens, including ID tokens from an IdP and tokens from other internal services.
+- **Look for:**
+  - Use without verification:
+    - `decode` where `verify` is needed;
+    - `ParseUnverified`;
+    - `verify_signature: False`;
+    - `ReadJwtToken` used for authentication;
+    - manual Base64 decoding of the payload to get the user.
+  - Algorithm taken from the token header (`header.alg` selects algorithm or key).
+  - Allow-lists containing `none`, or mixing HMAC with RSA/EC for the same key material (algorithm confusion: the RSA public key used as the HMAC secret).
+  - Hand-written JWT code that:
+    - blacklists `"none"` case-sensitively;
+    - compares signatures with `==` (AUTHN-14);
+    - accepts an empty signature segment;
+    - never checks that a signature exists at all.
+  - Key selection driven by the attacker [added]:
+    - `kid` used in file paths or SQL (`../../dev/null` → empty key);
+    - `jku`/`x5u` URLs fetched (SSRF + attacker key);
+    - an embedded `jwk` header trusted.
+  - Error handling:
+    - Catch clauses too narrow, so exceptions escape (L09 code catches only `MalformedJwtException | SignatureException | ExpiredJwtException`; `UnsupportedJwtException`/`IllegalArgumentException` escape [added]).
+    - Catch clauses too broad, falling back to authenticated (fail-open, L06 S06-12).
+    - Filters skipped for some paths (`shouldNotFilter`).
+  - Outdated JWT libraries with known verification CVEs [added].
+- **Language hints:**
+  - Java:
+    - JJWT ≥0.12: `parseSignedClaims` is good; `.unsecured()`/`parseUnsecuredClaims` is bad.
+    - JJWT <0.12: only `parseClaimsJws(...)` enforces a signature, while `parse(...)`/`parseClaimsJwt(...)` accept unsigned tokens.
+    - auth0 java-jwt: `JWT.require(Algorithm.HMAC256(k)).build().verify(t)` is good; `JWT.decode(t)` is bad.
+    - Nimbus: `DefaultJWTProcessor` + `JWSVerificationKeySelector(JWSAlgorithm.RS256, keySource)`.
+    - Spring: `NimbusJwtDecoder.withJwkSetUri(...)` / `.withSecretKey(...)`.
+  - Node:
+    - Good: `jsonwebtoken.verify(t, key, { algorithms: ['RS256'] })` (v9 rejects `none` and restricts algorithms by key type); `jose.jwtVerify(t, key, { algorithms: [...] })`.
+    - Bad: `jwt.decode(t)` for authentication.
+    - Requires an explicit `algorithms` option: `express-jwt({ secret, algorithms })`, `passport-jwt`.
+  - Python:
+    - Good: PyJWT `jwt.decode(t, key, algorithms=["HS256"])`.
+    - Bad: `options={"verify_signature": False}` or `algorithms=[jwt.get_unverified_header(t)["alg"]]`; python-jose likewise.
+    - Authlib: `jwt.decode(...)` must be followed by `claims.validate()`.
+  - PHP:
+    - Good: firebase/php-jwt v6 `JWT::decode($t, new Key($k, 'HS256'))`. In v5, an allowed-algorithm array mixing `HS256` and `RS256` enables confusion.
+    - lcobucci/jwt: `Parser::parse()` alone verifies nothing; use `$validator->assert($token, new SignedWith($signer, $key), …)`.
+  - Go:
+    - golang-jwt: `jwt.Parse(t, keyFunc, jwt.WithValidMethods([]string{"RS256"}))`, and `keyFunc` must check `token.Method` (e.g. `*jwt.SigningMethodRSA`).
+    - Bad: `ParseUnverified`, `jwt.UnsafeAllowNoneSignatureType`.
+  - C#:
+    - Good: `TokenValidationParameters { ValidateIssuerSigningKey = true, ValidAlgorithms = new[] { "RS256" }, RequireSignedTokens = true }`.
+    - Bad: `SignatureValidator = (t, p) => new JwtSecurityToken(t)`, `RequireSignedTokens = false`, `ReadJwtToken` used for authentication.
+  - Ruby:
+    - Good: `JWT.decode(t, key, true, { algorithm: 'HS256' })`.
+    - Bad: `JWT.decode(t, nil, false)`.
+- **Pass criteria:**
+  - Every token is verified before any claim is used.
+  - The algorithm is fixed server-side (one family per key), and `none`/unsigned tokens are rejected.
+  - Keys are selected from server-side configuration only.
+  - Every verification error → unauthenticated (fail closed, clean 401).
+- **Verify before reporting:**
+  - Library-version defaults (jsonwebtoken ≥9, PyJWT ≥2, JJWT ≥0.12 reject `none` by default).
+  - Verification may happen in a gateway (check its config) — then confirm the app does not *also* decode unverified tokens to obtain the identity.
+  - Decode-without-verify used only for logging or routing hints (not identity) is not a finding.
+- **Secure pattern:** L09 `JWTService.validateJWTandGetUsername`: `Jwts.parser().verifyWith(KEY).build().parseSignedClaims(jwt).getPayload().getSubject()`; failures → `null` → no authentication. Broaden the catch to `JwtException | IllegalArgumentException` [added].
+- **Insufficient fixes / anti-patterns:**
+  - Blacklisting `none` (case variants `None`, `NONE`, `nOnE`).
+  - Checking `exp` but not the signature.
+  - Trusting `kid`/`jku`/`jwk` from the token.
+- **Rating hints:** Forgeable tokens → impersonation of any user/admin. Likelihood High (public tooling: Burp JWT extensions, jwt_tool), impact Very High → Very High.
+- **Fix constraints (for remediation tasks):**
+  - Correctly signed existing tokens must keep working.
+  - For an HS→RS migration, accept both temporarily, with separate keys and an explicit algorithm per key (`kid`).
+  - Regression tests — each of these returns 401:
+    - `alg` = none / None / NONE;
+    - an empty signature;
+    - a modified payload;
+    - HS256 signed with the RSA public key;
+    - an unknown `kid`.
+
+    A valid token still returns 200.
+
+### SESS-03 — Token signing secrets and keys are strong, not hard-coded, rotatable
+
+- **Classification:** Kingdom K3 Security Features (weak key / password management) · STRIDE S, T · CWE-321, CWE-798, CWE-326, CWE-521 · OWASP A02:2021, A07:2021 · a *flaw* (key management) or *bug*
+- **Course:**
+  - Lab 8 Ch7:
+    - The HS256 secret was the dictionary word **`pyramid`**: `john jwt.txt` cracked it in seconds, and the token was re-signed with `uid:105` → admin.
+    - Fix: a long high-entropy random secret (≥256 bit), kept out of source and rotated, or asymmetric signing (RS256/ES256), plus short lifetimes.
+  - L09 s.24 notes:
+    - Key `marketplace_12345678901234567890` in code — "obviously very insecure … not a very smart idea, especially as changing the key requires changing the code".
+    - Store it in a file with minimal permissions or in an HSM.
+    - A JWT is unforgeable only "assuming the HMAC key remains secret".
+    - Use RSA when several systems verify tokens (they only need the public key).
+  - L07 S07-16: keys derived from strings must be "long and random enough".
+  - Lab 3.5: the JWT signing key leaked through an internal debug endpoint (XXE → SSRF).
+- **Applies when:** the app signs or encrypts tokens or client-side state, e.g.:
+  - JWT HS*/RS*/ES*;
+  - Flask/Django/Rails/Laravel/Express secrets for signed session cookies;
+  - remember-me keys;
+  - ASP.NET Data Protection keys;
+  - signed URLs.
+- **Look for:**
+  - String literals as keys (`"secret"`, `"changeme"`, `jwtSecret = "…"`, `new SecretKeySpec("….getBytes(), "HmacSHA256")`).
+  - Human-readable or dictionary secrets, including long ones (32 ASCII chars ≠ 256 bits of entropy).
+  - The same key across environments; sample `.env` values reused in production.
+  - Keys in `src/main/resources`, front-end bundles, logs or debug endpoints.
+  - One HMAC key shared by many services, so every verifier can mint tokens → prefer asymmetric.
+  - No key id or rotation mechanism; key files with broad permissions; private keys in the repo.
+- **Language hints:**
+  - Java: `Keys.hmacShaKeyFor(bytes)` (JJWT throws `WeakKeyException` below 256 bits, but a 32-character passphrase passes and stays guessable — the L09 key); `Jwts.SIG.HS256.key().build()` (random); Spring `rememberMe().key("…")`.
+  - Node: `jwt.sign(payload, 'secret')`; `express-session({ secret: 'keyboard cat' })` (README value); `cookie-session` `keys`.
+  - Python: Django `SECRET_KEY` (signs `signed_cookies` sessions, password-reset tokens, messages; watch `django-insecure-…`); Flask `app.secret_key` / `SECRET_KEY`.
+  - PHP: Laravel `APP_KEY` (cookie/session encryption, signed URLs); `JWT_SECRET` (tymon/jwt-auth); firebase/php-jwt `$key = 'example_key'`.
+  - Go: `token.SignedString([]byte("secret"))`; `securecookie.New([]byte("…"), …)` with literal keys.
+  - C#: `new SymmetricSecurityKey(Encoding.UTF8.GetBytes("…"))` in `Program.cs`/`appsettings.json`; Data Protection keys not persisted or protected (`PersistKeysTo…` + `ProtectKeysWith…`).
+  - Ruby: `secret_key_base`; `JWT.encode(payload, 'secret', 'HS256')`; devise-jwt `config.jwt.secret`.
+- **Pass criteria:**
+  - Symmetric keys are ≥256 bits from a CSPRNG (not a passphrase).
+  - They are loaded at runtime from a secret store, environment, or a file with minimal permissions (course: file or HSM).
+  - Keys differ per environment and are rotatable (`kid`, several active verification keys).
+  - Asymmetric signing is used when several services verify; private keys exist only at the issuer.
+- **Verify before reporting:**
+  - The literal may be dev/test-only while production reads from the environment or a secret store. Then report only if the fallback is used when the variable is unset.
+  - A committed secret file is DATA's finding. Here, rate the token-forgery consequence and key strength/rotation, and cross-reference instead of duplicating.
+- **Secure pattern:** `openssl rand -base64 32` → secret store → `Keys.hmacShaKeyFor(Base64.decode(env("JWT_KEY")))`; or RS256/ES256 with a JWKS endpoint and `kid` rotation.
+- **Insufficient fixes / anti-patterns:**
+  - A "longer but still a word or sentence" secret (Lab 8 Ch7).
+  - Rejecting `none` while keeping a weak key.
+  - Reusing the DB password as the key.
+  - Base64-encoding a weak string.
+- **Rating hints:** A crackable or known key → forgery of any token. Likelihood High (offline cracking needs a single token), impact Very High. A strong key hard-coded in a private repo → Moderate (insider/leak); rotate it.
+- **Fix constraints (for remediation tasks):**
+  - Rotating the key invalidates outstanding tokens and sessions. Plan it: verify with old + new for one token lifetime, sign with the new key, use `kid`.
+  - Persist Data Protection/secret keys across instances.
+  - Regression tests:
+    - the app refuses to start in prod with a missing or short key;
+    - tokens signed with the old literal are rejected after the rotation window.
+
+### SESS-04 — Session ID renewed on authentication and privilege change (no session fixation)
+
+- **Classification:** Kingdom K4 Time and State (re-using session IDs after authentication) · STRIDE S, E · CWE-384 · OWASP A07:2021 · a *bug* (custom login) or misconfiguration
+- **Course:**
+  - L03 s.14 K4: "Using the same session ID across authentication boundaries may allow an attacker to hijack authenticated sessions".
+  - L04 P2 s.16–18:
+    - Session fixation = the attacker "gives" his session ID to the victim, e.g. via `https://www.xyz.ch/do;jsessionid=F3C64D778BF8A9610961FB6517`.
+    - The powerful variant: the attacker fixes an *unauthenticated* ID, the victim logs in, and the "app does not change the session ID during login".
+  - L04 P2 s.19: change the session ID after login.
+  - L08 (v05):
+    - The ID change at login is "paramount". It also protects apps that switch from HTTP to HTTPS only at login.
+    - "The ID is changed automatically only if Spring Security's integrated authentication is used … If one uses an own login approach … you have to make sure the session ID is changed programmatically."
+  - Exam Q4e: a pre-authentication session with a long-lived cookie.
+- **Applies when:** server-side sessions with cookie IDs are used and a session becomes authenticated or gains privileges (login, MFA completion, role elevation, impersonation, "sudo mode").
+- **Look for:**
+  - Custom login code that stores the user in the session without renewing the ID: `session["user"] = …`, `session.setAttribute("user", …)`, `req.session.userId = …`, `$_SESSION['user'] = …`, `SecurityContextHolder.getContext().setAuthentication(…)`.
+  - `sessionFixation().none()`.
+  - Client-chosen IDs adopted: PHP `session.use_strict_mode=0` (the default) accepts uninitialised IDs.
+  - URL session IDs (SESS-08), which make fixation trivial.
+  - MFA completion, role change, impersonation or "switch user" without renewal.
+- **Language hints:**
+  - Java:
+    - Spring Security default `sessionFixation().changeSessionId()` is fine (`migrateSession()`/`newSession()` also fine; `.none()` is bad).
+    - Custom login controllers that set the `SecurityContext` must call `request.changeSessionId()` (or a `SessionAuthenticationStrategy`) and `securityContextRepository.saveContext(...)`.
+    - Servlet: `request.changeSessionId()`, or `session.invalidate(); request.getSession(true)`.
+    - Tomcat container auth: `changeSessionIdOnAuthentication` (default true).
+  - Node: express-session needs `req.session.regenerate(cb)` before setting the user. Passport ≥0.6 regenerates in `req.login()`; older versions do not.
+  - Python:
+    - Django `login()` calls `cycle_key()`, but custom code writing `request.session['user_id']` does not.
+    - Flask's default client-side session: call `session.clear()` before setting the user.
+    - Server-side Flask-Session: regenerate the SID on login (check the version's API).
+  - PHP:
+    - `session_regenerate_id(true)` right after login, plus `session.use_strict_mode=1`.
+    - Laravel `Auth::login`/`attempt` migrates the session (`SessionGuard`), and Breeze calls `$request->session()->regenerate()`. Custom guards must do the same.
+  - Go: gorilla/sessions — create a new session and expire the old cookie; SCS `sessionManager.RenewToken(ctx)`.
+  - C#: cookie authentication `SignInAsync` issues a new ticket (fine). If auth state lives in `HttpContext.Session`, clear it and issue a new session cookie.
+  - Ruby: `reset_session` before `session[:user_id] = …` (Rails Security Guide); Rails 8 generator `start_new_session_for`. Devise/Warden renew the session on sign-in in current versions (verify).
+- **Pass criteria:**
+  - After successful authentication, and at each privilege increase, the client gets a new session ID and the old one is no longer authenticated.
+  - Unknown client-supplied IDs are never adopted.
+- **Verify before reporting:**
+  - The framework handles it in these cases: Spring Security integrated login, Django `login()`, Laravel `Auth`, Passport ≥0.6, ASP.NET cookie auth, Devise.
+  - Token-only apps → `na`.
+  - With client-side signed cookie sessions, classic fixation is less relevant, but pre-login content must not carry over.
+- **Secure pattern:** `request.changeSessionId()` immediately after the credentials are verified (L08: "same server-side session, new ID").
+- **Insufficient fixes / anti-patterns:**
+  - Rotating only at logout.
+  - Relying on `HttpOnly`/`Secure` (they don't stop fixation).
+  - Invalidating the session but copying all attacker-controlled attributes into the new one [added].
+- **Rating hints:** Likelihood Moderate: the attacker must plant an ID, which is easier with URL IDs, subdomain cookie injection, or an HTTP→HTTPS switch. Impact High (the victim's authenticated session) → Moderate–High.
+- **Fix constraints (for remediation tasks):**
+  - Keep pre-login data the UX needs (cart, return URL) by migrating attributes; Spring `changeSessionId` keeps them.
+  - Regression test: capture the cookie before login, log in, then assert that the ID changed and that the old ID is not authenticated.
+
+### SESS-05 — Authentication/authorization state is server-controlled (not trusted from token claims or client storage)
+
+- **Classification:** Kingdom K7 Encapsulation (client-side security state, hidden fields) · STRIDE E, T · CWE-602, CWE-642, CWE-565, CWE-639 · OWASP A01:2021, A04:2021 · typically a *flaw*
+- **Course:**
+  - L09 s.30 notes:
+    - The role is *not* put into the JWT but looked up from the DB with every request.
+    - Otherwise a role could not "easily [be removed] … because the already issued JWTs would still be valid (and … the validity period could be chosen much longer than one hour)".
+    - The filter authenticates only if the user still exists.
+  - L03 s.18 K7: the authorization level in a hidden field — "session state information should only be maintained on the server".
+  - Lab 8 Ch6/Ch7: the role was derived server-side from `uid` (good design), but `uid` became editable through alg=none or the weak key.
+  - Lab 5.3: an API authorizing from username/role in the JWT; a privileged discount method callable by customers.
+  - L09 s.58: the SPA keeps `role` in sessionStorage for UI purposes only.
+- **Applies when:** sessions or tokens carry identity or authorization attributes, or the client stores them.
+- **Look for:**
+  - Authorization decisions that read role, permission, tenant, `isAdmin`, price or discount from:
+    - claims of long-lived tokens;
+    - unsigned cookies or hidden fields;
+    - request headers;
+    - values echoed back from client storage (`X-Role`, `role` in the body).
+  - Client-side session stores (Flask default session, Rails `cookie_store`, `cookie-session`, ASP.NET auth-cookie claims) holding authorization data. They are integrity-protected but not revocable, and Flask's is readable — check what is stored and for how long [added].
+  - Users deleted, disabled or demoted while existing sessions or tokens keep the old privileges (no per-request lookup, no security stamp).
+  - Session attributes filled from request parameters (`session.setAttribute("role", request.getParameter("role"))`).
+- **Language hints:**
+  - Java: `claims.get("role")` → `hasRole`; `JwtAuthenticationConverter` mapping roles straight from long-lived tokens.
+  - Node: `req.user = jwt.verify(...)` then `if (req.user.isAdmin)` with tokens valid for days.
+  - Python: Flask `session['is_admin']`; DRF `request.auth['role']`.
+  - PHP: `$_COOKIE['role']`, `$_POST['is_admin']`.
+  - Go: `claims["role"].(string)`.
+  - C#: `User.IsInRole(...)` from a 14-day auth cookie with no `SecurityStampValidator`.
+  - Ruby: `session[:admin]`; unsigned `cookies[:role]`.
+- **Pass criteria:**
+  - The only client input is the verified identity.
+  - Roles, permissions and account status are resolved server-side per request (the L09 pattern), or embedded only in signed, short-lived tokens whose maximum staleness is acceptable and documented.
+  - No security state lives in hidden fields, unsigned cookies or client storage.
+- **Verify before reporting:**
+  - IdP claims in short-lived access tokens (≤1 h, the course lifetime) with a documented revocation lag are an accepted design. Report Low only if the business requires immediate revocation.
+  - Whether the role check itself is correct is AUTHZ.
+- **Secure pattern:** L09 `JWTAuthenticationFilter`: `username = jwtService.validateJWTandGetUsername(jwt); user = userService.findByUsername(username); if (user != null) setAuthentication(new UsernamePasswordAuthenticationToken(username, null, List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole()))))`.
+- **Insufficient fixes / anti-patterns:**
+  - Trusting the `role` claim "because the token is signed" when the token lives for days.
+  - Mirroring a UI-only role (sessionStorage) into authorization decisions.
+- **Rating hints:** A client-modifiable role → privilege escalation: likelihood High, impact High/Very High. Stale roles in long-lived tokens → Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Keep the claims in the token format for UI hints, but stop using them for decisions.
+  - A per-request lookup adds one DB call; cache it with a short TTL [added].
+  - Regression tests:
+    - change a role or delete a user → the next request with the old token/session reflects the new state;
+    - a tampered client-side role is ignored.
+
+### SESS-06 — Logout and account events invalidate sessions/tokens server-side
+
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-459 · OWASP A07:2021 · a *bug* or *flaw*
+- **Course:**
+  - L08 (v04/v05):
+    - Spring Security `POST /logout` destroys the authenticated session and creates a new anonymous one with a new ID. The blueprint says "the session is destroyed when logging out".
+    - Notes: changing the ID at logout is not strictly required if the authentication info is truly removed (ASVS).
+  - L08 (v04): BASIC offers no logout.
+  - L09 s.58: SPA logout = `sessionStorage.removeItem('accesstoken')`.
+  - L09 s.57 notes: with cookie tokens, logout needs an API call to overwrite the HttpOnly cookie. Issued JWTs remain valid until `exp` [added observation].
+  - Lab 9: deleting a user revokes their tokens (the filter checks that the user exists).
+  - L06 S06-10 "recover": revoke credentials and force rotation.
+- **Applies when:** logout, password change/reset, account disable/delete, or "log out other devices" exist.
+- **Look for:**
+  - Logout that only clears client state (`res.clearCookie`, `cookie.setMaxAge(0)`, `localStorage.removeItem`) while the server session or token stays valid.
+  - Remember-me tokens not deleted at logout.
+  - Client-side cookie sessions (Flask, Rails `cookie_store`, `cookie-session`, ASP.NET auth ticket) that are replayable after logout.
+  - Password change/reset, account disable or admin revoke that does not invalidate other sessions and refresh tokens.
+  - Logout via GET (AUTHN-12/WEB).
+- **Language hints:**
+  - Java/Spring: the `logout()` defaults (`invalidateHttpSession(true)`, `clearAuthentication(true)`) replaced by custom `LogoutHandler`s; `deleteCookies("JSESSIONID", "remember-me")`; Servlet `session.invalidate()`.
+  - Node: `req.session.destroy(cb)` / Passport ≥0.6 `req.logout(cb)`; for JWT, a `jti` denylist or token version.
+  - Python:
+    - Django `logout(request)` flushes the session. After a password change, the session auth hash invalidates other sessions; `update_session_auth_hash` keeps the current one.
+    - Flask-Login `logout_user()` + `session.clear()` — a captured signed cookie stays replayable unless a server-side nonce/version is checked [added].
+  - PHP/Laravel: `session_destroy()` + `$_SESSION = []` + expiring the cookie; Laravel `Auth::logout(); $request->session()->invalidate(); $request->session()->regenerateToken();` and `Auth::logoutOtherDevices($pw)`.
+  - Go: SCS `sessionManager.Destroy(ctx)`.
+  - C#: `SignOutAsync` + `UpdateSecurityStampAsync` (cookies are revalidated every `SecurityStampValidatorOptions.ValidationInterval`, default 30 min), or a server-side `ITicketStore`.
+  - Ruby: `reset_session`; Devise `sign_out` + `expire_all_remember_me_on_sign_out`; Rails 8 `terminate_session`.
+- **Pass criteria:**
+  - Logout destroys the server-side session or revokes the token/refresh token, and clears client state.
+  - Password change/reset, disable/delete and admin revoke invalidate all other sessions and refresh tokens.
+  - Residual validity of stateless access tokens is bounded by a short `exp` (course 1 h) and documented (SESS-13).
+- **Verify before reporting:**
+  - Framework default logout handlers.
+  - For pure stateless JWT designs, judge together with SESS-10/SESS-13. The course's SPA logout (removeItem only) is acceptable only with short-lived tokens.
+- **Secure pattern:** The L08 blueprint ("destroyed when logging out"), plus a per-user `sessionVersion`/security stamp that is incremented on password change and checked on each request [added].
+- **Insufficient fixes / anti-patterns:**
+  - Client-only logout.
+  - Keeping the remember-me cookie.
+  - "The cookie will expire eventually".
+- **Rating hints:** Likelihood Moderate (needs a captured session or token: shared computers, XSS, logs). Impact High → Moderate; High for money or health apps.
+- **Fix constraints (for remediation tasks):**
+  - Keep the logout URL and redirect target.
+  - Regression tests:
+    - after logout, the old session cookie or refresh token → 401;
+    - after a password change, other sessions → 401 while the current one continues if intended.
+
+### SESS-07 — Session cookie attributes: Secure, HttpOnly, SameSite, scope, no persistent expiry
+
+- **Classification:** Kingdom K* Environment (framework/server configuration) · STRIDE I, S · CWE-614, CWE-1004, CWE-1275, CWE-539 · OWASP A05:2021, A07:2021 · misconfiguration (*bug*)
+- **Course:**
+  - L08 (v05):
+    - Cookie anatomy: `Set-Cookie: session-id=…; expires=…; Domain=…; Path=…; Secure; HttpOnly; SameSite=Lax`.
+    - "When cookies are used for session handling, don't use an expiry date."
+    - An omitted Domain means the current host only; setting a Domain "always includes subdomains".
+    - Persistent authentication cookies "should never be used for services where money is involved".
+    - Secure result: `JSESSIONID=…; Path=/; Secure; HttpOnly; SameSite=Lax`.
+    - Config: `server.servlet.session.cookie.http-only=true`, `.secure=true` ("only a reasonable setting in HTTPS-only applications"), `.same-site=lax`.
+    - HttpOnly demo: with `http-only=false`, `<script>alert(document.cookie)</script>` reads the ID — "Don't disable it, there's no point in doing so."
+  - L04 P2 s.25 notes: `document.cookie` theft.
+  - L04 P3 s.29/s.36: `SameSite` (ZAP "Cookie without SameSite Attribute").
+  - L04 P3 s.45 notes: scanners flag missing HttpOnly or "an expiry date far in the future".
+  - Exam Q4e: a missing `Secure` flag (entry page served over HTTP) and an `expires` in 2030.
+  - Lab 8 Ch8: `SameSite=None` session cookie + no CSRF token → CSRF.
+- **Applies when:** any cookie carries a session ID, an auth token, a remember-me token or another credential.
+- **Look for:**
+  - Every session-cookie configuration and every manual cookie carrying auth data.
+  - A missing `Secure` flag. Watch the case where the container sets it only for HTTPS requests while TLS terminates at a proxy the app doesn't trust → the flag is silently dropped.
+  - `HttpOnly` disabled.
+  - `SameSite=None` or unset: browsers default to Lax, but "not in all browsers" [L08].
+  - `Domain=.example.com` (shared with all subdomains) or an overly broad `Path`.
+  - `Expires`/`Max-Age` on session cookies (persistent authentication).
+  - The `__Host-` prefix not used where possible [added].
+- **Language hints:**
+  - Java/Spring:
+    - `server.servlet.session.cookie.{secure,http-only,same-site,domain,path,max-age}`.
+    - `web.xml` `<cookie-config><http-only>true</http-only><secure>true</secure></cookie-config>`.
+    - Manual cookies: `ResponseCookie.from(n, v).secure(true).httpOnly(true).sameSite("Lax")`; `new Cookie(...)` + `setSecure/setHttpOnly`.
+    - TLS behind a proxy: `server.forward-headers-strategy` or Tomcat `RemoteIpValve`.
+  - Node:
+    - express-session `cookie: { secure: true, httpOnly: true, sameSite: 'lax' }`. The defaults are `secure: false`, `httpOnly: true`, no SameSite, no `maxAge`.
+    - `app.set('trust proxy', 1)` is required for `secure` behind a proxy.
+    - `res.cookie('token', t, { httpOnly, secure, sameSite })`.
+  - Python:
+    - Django: `SESSION_COOKIE_SECURE` (default False), `SESSION_COOKIE_HTTPONLY` (True), `SESSION_COOKIE_SAMESITE` ('Lax'), `SESSION_COOKIE_DOMAIN`.
+    - Flask: `SESSION_COOKIE_SECURE` (False), `SESSION_COOKIE_HTTPONLY` (True), `SESSION_COOKIE_SAMESITE` (None).
+    - Flask-Login: `REMEMBER_COOKIE_SECURE/HTTPONLY/SAMESITE`.
+  - PHP/Laravel:
+    - `session.cookie_secure`, `session.cookie_httponly` (off by default), `session.cookie_samesite`, `session.cookie_lifetime=0`; `session_set_cookie_params([...])`; `setcookie($n, $v, ['secure' => true, 'httponly' => true, 'samesite' => 'Lax'])`.
+    - Laravel `config/session.php`: `secure` (`SESSION_SECURE_COOKIE`), `http_only`, `same_site`, `domain`.
+  - Go:
+    - `http.Cookie{Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}`.
+    - gorilla/sessions `store.Options` (CookieStore default `MaxAge` 30 days, `Secure` false).
+    - SCS `Cookie.Secure`, `Cookie.Persist`.
+  - C#:
+    - `CookieAuthenticationOptions.Cookie.SecurePolicy = CookieSecurePolicy.Always` (default `SameAsRequest`); `.HttpOnly` (true); `.SameSite` (Lax).
+    - `SessionOptions.Cookie`; `CookieOptions { Secure, HttpOnly, SameSite }`.
+  - Ruby:
+    - `config.session_store :cookie_store, key: '__Host-app_session', secure: true, httponly: true, same_site: :lax`.
+    - `config.force_ssl = true`.
+    - `cookies[:x] = { value:, httponly: true, secure: true }`; check `cookies.permanent` usage.
+- **Pass criteria:**
+  - Authentication cookies carry `Secure`, `HttpOnly`, `SameSite=Lax` (or `Strict`).
+  - They are host-only (no `Domain` unless required) with `Path=/` or narrower.
+  - Session cookies have no `Expires`/`Max-Age`. Persistent login exists only as an explicit, bounded remember-me feature (SESS-09).
+  - Exception: cookie-authenticated cross-site APIs, where the course says `SameSite=None` (L09 s.55 notes). CSRF defenses and a strict CORS policy (WEB) are then mandatory.
+- **Verify before reporting:**
+  - Container defaults: Tomcat sets `HttpOnly` by default and `Secure` automatically for HTTPS requests — check the proxy setup.
+  - Framework defaults: Django HttpOnly/Lax; ASP.NET cookie auth HttpOnly/Lax.
+  - Dev-only settings, and cookies set by a gateway.
+- **Secure pattern:** L08 v05 `server.servlet.session.cookie.secure=true`, `http-only=true`, `same-site=lax`, no `max-age`.
+- **Insufficient fixes / anti-patterns:**
+  - `http-only=false` "so the SPA can read the session".
+  - `secure=false` "because TLS is at the load balancer".
+  - Long-lived persistent session cookies.
+- **Rating hints:**
+  - Missing `Secure` on an HTTPS app that is still reachable via HTTP → Moderate (network attacker).
+  - Missing `HttpOnly` → raises XSS impact (Moderate).
+  - `SameSite=None` without CSRF tokens → rate with WEB (High).
+  - A persistent auth cookie → Low–Moderate (High for money apps per the course).
+- **Fix constraints (for remediation tasks):**
+  - `Secure` breaks plain-HTTP dev setups → use profile-specific config.
+  - `Strict` can break inbound links and SSO POST-backs → prefer Lax.
+  - Changing `Domain` can break subdomain SSO → inventory the consumers first.
+  - Regression test: integration tests assert the `Set-Cookie` attributes before and after login, after logout, and on the HTTP→HTTPS redirect.
+
+### SESS-08 — Session IDs and tokens never in URLs, logs or Referer
+
+- **Classification:** Kingdom K* Environment / K5 Error Handling (information leakage) · STRIDE I · CWE-598, CWE-200, CWE-532 · OWASP A07:2021, A04:2021 · a *bug* or misconfiguration
+- **Course:**
+  - L04 P2 s.3: session IDs exposed, e.g. "in URL/logs".
+  - L04 P2 s.17: fixation via `;jsessionid=` links works "even if the victim has cookies enabled" (no cookie is sent with the link, so the app assumes cookies are unsupported).
+  - L04 P2 s.19: "Only use cookies to exchange the session ID" — accept losing the very few cookie-less users.
+  - L08 (v04): credentials in URLs are logged and shared (GET login).
+  - L09 s.23: JWTs are URL-safe and "can be included in GET/POST parameters" — [added] URL transport leaks them.
+- **Applies when:** the app handles any session ID or authentication token.
+- **Look for:**
+  - Session IDs in URLs: URL rewriting (`;jsessionid=`, `encodeURL`), tracking mode `URL`, PHP `session.use_trans_sid=1` / `session.use_only_cookies=0`.
+  - Tokens accepted from query parameters (`?token=`, `?access_token=`, `?jwt=`, `?sid=`).
+  - Tokens put into redirect URLs or long-lived e-mail links.
+  - Logging of `Authorization`/`Cookie` headers or of full URLs with tokens; error pages that echo session IDs.
+  - WebSocket URLs carrying tokens (often unavoidable — then short-lived and scoped) [added].
+- **Language hints:**
+  - Java/Spring: `server.servlet.session.tracking-modes=cookie` (Tomcat default COOKIE + URL); `web.xml` `<tracking-mode>COOKIE</tracking-mode>`; `response.encodeURL(`. Spring Security's `StrictHttpFirewall` rejects `;` in URLs, and session URL rewriting is disabled by default.
+  - Node: `req.query.token`; passport-jwt `ExtractJwt.fromUrlQueryParameter(...)`.
+  - Python: `request.GET.get('token')`, `request.args['token']`.
+  - PHP: `session.use_only_cookies=1`, `session.use_trans_sid=0`; `$_GET['PHPSESSID']`.
+  - Go: `r.URL.Query().Get("token")`.
+  - C#: JwtBearer `OnMessageReceived` reading `access_token` from the query (documented for SignalR — acceptable only when scoped to hub paths).
+  - Ruby: `params[:auth_token]`.
+- **Pass criteria:**
+  - Session IDs travel only in cookies.
+  - Bearer tokens travel only in the `Authorization` header, or in cookies per SESS-11.
+  - Unavoidable URL tokens are short-lived, single-use or scoped.
+  - No tokens appear in logs.
+- **Verify before reporting:**
+  - One-time e-mail tokens (reset, verification) are by design (AUTHN-06).
+  - Spring Security already rejects `;jsessionid` paths.
+  - WebSocket handshake constraints.
+- **Secure pattern:** Cookies only [L04 P2 s.19]; `tracking-modes=cookie`; header-only bearer extraction.
+- **Insufficient fixes / anti-patterns:**
+  - A "fallback to URL for cookie-less clients".
+  - Logging full request headers at DEBUG in production.
+- **Rating hints:** Tokens in URLs leak via logs, Referer, history and shoulder-surfing → Moderate. URL session IDs that enable fixation → rate with SESS-04.
+- **Fix constraints (for remediation tasks):**
+  - Clients that send tokens as a query parameter: add header support and deprecate the query parameter with a sunset date.
+  - Regression tests:
+    - a request carrying `;jsessionid=…` or `?token=…` is not authenticated;
+    - logs are scrubbed.
+
+### SESS-09 — Idle and absolute timeouts; bounded persistent login
+
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-539 · OWASP A07:2021 · a *flaw* or misconfiguration
+- **Course:**
+  - L04 P2 s.19: "reasonable inactivity timeouts (e.g., 10 minutes)".
+  - L08 (v05):
+    - `server.servlet.session.timeout=10m`; the default of 30 minutes "is quite long".
+    - No `expires` on session cookies.
+    - Persistent cookies "should never be used for services where money is involved".
+  - L09 s.21/s.24: tokens are "usable during a configurable time and expire" — `VALIDITY = 3600` (1 h).
+  - L09 s.30 notes: longer validity worsens revocation.
+  - L04 P2 s.31 notes: persistent cookies make XSS work even if the victim logged in long ago.
+  - Exam Q4e: a cookie expiring in 2030.
+- **Applies when:** sessions, remember-me cookies or tokens exist.
+- **Look for:**
+  - Timeout config absent, huge or infinite (`setMaxInactiveInterval(-1)`, `timeout=0`).
+  - Client-side signed sessions whose only expiry is the cookie `Max-Age` (the client controls it; the server must check a timestamp).
+  - PHP relying on `session.gc_maxlifetime`, whose GC is probabilistic [added].
+  - No absolute lifetime, so sliding sessions live forever [added].
+  - Remember-me problems:
+    - long lifetime, or offered on money-related apps;
+    - hash-based rather than random, server-stored and rotated;
+    - not invalidated on password change.
+  - JWT `exp` of days or months, or missing (SESS-10).
+- **Language hints:**
+  - Java/Spring: `server.servlet.session.timeout` (Boot default 30 min), `<session-timeout>` (minutes), `setMaxInactiveInterval(-1)` = never. `rememberMe().tokenValiditySeconds(...)` (default 2 weeks) — prefer `PersistentTokenBasedRememberMeServices` (random series/token stored server-side) over hash-based `TokenBasedRememberMeServices`.
+  - Node: express-session `cookie.maxAge`, `rolling: true` (sliding), store `ttl`; no built-in absolute timeout.
+  - Python:
+    - Django `SESSION_COOKIE_AGE` (default 1,209,600 s = 2 weeks, persistent cookie), `SESSION_EXPIRE_AT_BROWSER_CLOSE` (False), `SESSION_SAVE_EVERY_REQUEST`.
+    - Flask `PERMANENT_SESSION_LIFETIME` (31 days when `session.permanent = True`).
+    - Flask-Login `REMEMBER_COOKIE_DURATION` (default 365 days).
+  - PHP/Laravel: `session.gc_maxlifetime` (1440 s, probabilistic — enforce a `last_activity` check); Laravel `SESSION_LIFETIME` (120 min), `expire_on_close`. The remember-me cookie is long-lived by default; bound it with `Auth::setRememberDuration()`.
+  - Go: SCS `IdleTimeout`, `Lifetime` (default 24 h); gorilla `Options.MaxAge`.
+  - C#: `CookieAuthenticationOptions.ExpireTimeSpan` (default 14 days) + `SlidingExpiration` (true); `AuthenticationProperties.IsPersistent`; `SessionOptions.IdleTimeout` (20 min).
+  - Ruby: `session_store … expire_after:`; Devise `:timeoutable` (`timeout_in`, default 30 min) and `:rememberable` (`remember_for` 2 weeks).
+- **Pass criteria:**
+  - An idle timeout is configured and enforced server-side: course ~10 min for sensitive apps; ≤30 min typical [added], longer only with justification.
+  - The absolute session lifetime is bounded [added: e.g. ≤12 h, ASVS L2].
+  - Session cookies have no expiry.
+  - Remember-me is opt-in, bounded (e.g. ≤30 days [added]), random, server-side revocable, and not offered for money-related services (course).
+  - Token lifetimes are short (course: 1 h).
+- **Verify before reporting:**
+  - Framework defaults: Django 2-week persistent cookies; ASP.NET 14-day sliding; Laravel 120 min; Spring Boot 30 min; Flask 31 days only for permanent sessions.
+  - App risk profile: a content site vs banking or admin.
+- **Secure pattern:** L08 `server.servlet.session.timeout=10m`; server-side `created_at`/`last_seen` checks for client-side sessions; `PersistentTokenBasedRememberMeServices`.
+- **Insufficient fixes / anti-patterns:**
+  - Timeouts only as a client-side SPA timer.
+  - Relying on session GC.
+  - Infinite sliding renewal.
+- **Rating hints:** Generally Low–Moderate (shared devices, stolen cookies stay useful). Moderate/High for financial, health or admin sessions.
+- **Fix constraints (for remediation tasks):**
+  - Choose timeouts per risk, warn before expiry, and preserve unsaved form data.
+  - Remember-me changes force one re-login.
+  - Regression tests:
+    - idle beyond the timeout → re-authentication required;
+    - the absolute lifetime is enforced even with continuous activity.
+
+### SESS-10 — Token claims validated: exp/nbf/iss/aud, token type, short lifetime
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-613, CWE-345, CWE-287, CWE-200 (claims disclosure) · OWASP A07:2021, API2:2023 · typically a *bug*
+- **Course:**
+  - L09 s.22–24: payload `{"iss":"Marketplace","sub":"alice","exp":"1749281266"}`.
+  - Validation checks the signature and that the token "has not yet expired"; `VALIDITY = 3600`.
+  - The four token requirements (unforgeable, expiring, cheap to verify, stateless).
+  - Lab 9 test suite: an expired JWT → 401.
+  - Lab 8 Ch6/Ch7 fix: "validate `exp`/`jti`".
+  - `aud`, `nbf`, token type, clock skew and payload confidentiality are [added].
+- **Applies when:** the app issues or accepts JWTs or other self-contained tokens.
+- **Look for:**
+  - Tokens issued without `exp` (`jwt.sign(payload, key)` without `expiresIn`), or with very long lifetimes.
+  - Options that disable time checks: `ignoreExpiration: true`, `verify_exp: False`, `ValidateLifetime = false`.
+  - Libraries where `exp` is optional unless required: golang-jwt v5 without `WithExpirationRequired()`, ruby-jwt without `required_claims`, JJWT/jsonwebtoken accepting tokens that lack `exp`.
+  - No `iss`/`aud` check where keys or IdPs are shared across apps or environments (an app-A token works at app B; staging tokens in prod).
+  - Token-type confusion [added]: refresh or ID tokens accepted as access tokens; reset or verification JWTs signed with the same key accepted as login tokens (no `typ`/purpose claim).
+  - Large clock skew (ASP.NET default 5 min) [added].
+  - Secrets or sensitive data in claims — a JWS payload is only Base64-encoded [added].
+- **Language hints:**
+  - Java: JJWT builder `.expiration(...)`, parser `.requireIssuer(...)`, `.requireAudience(...)`, `.clockSkewSeconds(...)`; auth0 `JWT.require(alg).withIssuer(..).withAudience(..).acceptLeeway(..)`; Spring `JwtValidators.createDefaultWithIssuer(...)` + `JwtClaimValidator` for `aud`.
+  - Node: `jwt.sign(p, k, { expiresIn: '1h', issuer, audience })`, `jwt.verify(t, k, { algorithms, issuer, audience, clockTolerance })`; jose `jwtVerify(t, k, { issuer, audience, requiredClaims: ['exp'] })`.
+  - Python: PyJWT `jwt.decode(t, k, algorithms=[…], audience=…, issuer=…, options={"require": ["exp", "iat"]})` and `leeway=`; bad: `"verify_exp": False`, `"verify_aud": False`.
+  - PHP: firebase `JWT::$leeway`; lcobucci `StrictValidAt`, `IssuedBy`, `PermittedFor`.
+  - Go: golang-jwt v5 `WithExpirationRequired()`, `WithIssuer`, `WithAudience`, `WithLeeway`, `WithIssuedAt`.
+  - C#: `TokenValidationParameters { ValidateLifetime = true, RequireExpirationTime = true, ValidateIssuer = true, ValidIssuer = …, ValidateAudience = true, ValidAudience = …, ClockSkew = TimeSpan.FromSeconds(30) }`.
+  - Ruby: `JWT.decode(t, k, true, { algorithm: 'HS256', iss: 'x', verify_iss: true, aud: 'y', verify_aud: true, required_claims: ['exp'] })`.
+- **Pass criteria:**
+  - `exp` is required and enforced with a small leeway.
+  - Access-token lifetime is short (course: 1 h; shorter when refresh tokens exist [added]).
+  - `iss` and `aud`, and the token type/purpose, are validated wherever keys or IdPs are shared.
+  - `nbf`/`iat` are sane, and no secrets or unnecessary PII are in the claims.
+- **Verify before reporting:**
+  - Library defaults: JJWT and jsonwebtoken reject expired tokens when `exp` is present; ASP.NET `RequireExpirationTime = true`.
+  - A single app with its own unique key makes a missing `aud` low priority (Low).
+- **Secure pattern:** L09 `Jwts.builder().issuer(ISSUER).subject(username).expiration(Date.from(Instant.now().plusSeconds(3600))).signWith(KEY)`, parsed with `.requireIssuer(ISSUER)` [added].
+- **Insufficient fixes / anti-patterns:**
+  - "Expiry is handled client-side".
+  - Tokens valid for months to avoid writing refresh logic.
+- **Rating hints:** No or huge `exp` → stolen tokens work indefinitely (likelihood Moderate, impact High). A missing `aud` with a shared IdP → cross-application token reuse (High).
+- **Fix constraints (for remediation tasks):**
+  - Shorter lifetimes need a refresh flow or re-login UX.
+  - Deploy the issuer change (set `aud`) before enforcing the `aud` check.
+  - Regression tests — each of these returns 401:
+    - an expired token;
+    - a not-yet-valid token;
+    - a wrong `iss`;
+    - a wrong `aud`;
+    - a refresh token used as an access token.
+
+### SESS-11 — Token transport and browser/client storage
+
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I, S · CWE-922, CWE-539, CWE-352 (cookie transport without CSRF defense) · OWASP A07:2021, A04:2021 · typically a *flaw* (design choice)
+- **Course:**
+  - L09 s.53–57, summary s.66 — transport:
+    - "Use the Authorization header to send the authentication token to the REST API and don't use cookies for this".
+    - Cookies bring CSRF back: `HttpOnly` doesn't help (the cookie is still sent with `credentials: "include"`), and `SameSite` "has no value in the context of REST APIs" (set `None` if cookies are really used, with real CSRF protection).
+  - L09 s.56–59 — storage:
+    - "store the authentication token in session storage — this makes it vulnerable to XSS attacks, but there's no better option".
+    - localStorage is shared across tabs and persistent ("in some cases … convenience vs. security").
+    - In-memory storage is "not better".
+    - An HttpOnly cookie reintroduces CSRF, and "XSS attacks would still be devastating".
+    - Conclusion 2: prevent XSS.
+  - L09 s.64 notes: link-triggered XSS opens a new tab with empty session storage.
+  - Lab 4.3/4.5/4.6 and Lab 8 Ch1: tokens in `localStorage` (key `token`) exfiltrated via stored, DOM, SVG and content-type-confusion XSS.
+  - L10 R3 (banking app): credentials stored on the device only encrypted, with the key in the Android Keystore behind biometric unlock.
+- **Applies when:** browser SPAs, mobile apps or desktop clients hold tokens.
+- **Look for:**
+  - `localStorage.setItem('token'|'jwt'|'access_token', …)`; tokens in IndexedDB; JS-readable token cookies (`document.cookie`, non-HttpOnly).
+  - Token cookies combined with `credentials: 'include'` / `withCredentials: true` while the server has CSRF disabled (→ WEB).
+  - Tokens in URLs (SESS-08).
+  - Logout not removing stored tokens; long-lived refresh tokens in JS-readable storage.
+  - Mobile apps keeping tokens or passwords in `SharedPreferences`, `UserDefaults`, `AsyncStorage` or plain files.
+- **Language hints:**
+  - JS/TS: `localStorage`/`sessionStorage` `setItem/getItem`; Angular `HttpInterceptor` adding `Authorization: Bearer …`; axios `defaults.headers.common.Authorization`, `withCredentials: true`; `fetch(..., { credentials: 'include' })`.
+  - React Native: `AsyncStorage` vs `react-native-keychain` / `expo-secure-store`.
+  - Android: `SharedPreferences` vs `EncryptedSharedPreferences` / Android Keystore.
+  - iOS: `UserDefaults` vs Keychain.
+  - Server side, token read from a cookie: `req.cookies.token`, `request.getCookies()`, `$_COOKIE['jwt']`, `Request.Cookies["jwt"]`, `cookies[:jwt]`.
+- **Pass criteria:**
+  - **pass:**
+    - The SPA sends the token in the `Authorization` header, keeps it in `sessionStorage` (or memory), and removes it on logout (course).
+    - Or [added] an HttpOnly + Secure cookie (BFF pattern) *together with* CSRF protection and a strict CORS allow-list (WEB).
+    - Mobile clients use platform secure storage.
+  - **partial:** `localStorage` (the course's convenience trade-off).
+  - **fail:** `localStorage` with long-lived tokens or a known XSS sink; insecure mobile storage.
+- **Verify before reporting:**
+  - The presence of XSS sinks (XSS) drives the severity, and framework auto-escaping (Angular) lowers it.
+  - The stored item really is a credential, not just a UI hint such as `role`.
+- **Secure pattern:** L09 Angular service: `sessionStorage.setItem('accesstoken', token)`, an interceptor adding `Authorization: Bearer`, and `removeAccessTokenRole()` on logout.
+- **Insufficient fixes / anti-patterns:**
+  - Believing HttpOnly cookies or in-memory storage remove XSS impact.
+  - `localStorage` for convenience without limiting the lifetime.
+- **Rating hints:** A token in localStorage turns any XSS into account takeover (Moderate by default; High when XSS is present). Cookie transport without CSRF defense → rate with WEB (High).
+- **Fix constraints (for remediation tasks):**
+  - Moving from localStorage to sessionStorage changes multi-tab UX (per-tab login); consider a refresh flow [added].
+  - Switching to cookies requires CSRF + CORS changes.
+  - Regression tests:
+    - no token in localStorage after login;
+    - logout clears storage;
+    - the API rejects cookie-only authentication when the header design is chosen.
+
+### SESS-12 — Stateless API: header tokens only, no ambient session/basic fallback
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-352 (via ambient credentials), CWE-287 · OWASP A07:2021, API2:2023 · a *flaw* or misconfiguration
+- **Course:**
+  - L09 s.7: REST is stateless; "every request carries all information".
+  - L09 s.20–21:
+    - complete authentication info goes in the `Authorization` header on every request;
+    - the four token properties: cannot be forged or guessed; configurable lifetime and expiry; cheap to verify; ideally stateless.
+  - L09 s.28–30:
+    - a central `JWTAuthenticationFilter` registered before `UsernamePasswordAuthenticationFilter`;
+    - authentication valid only for the current request;
+    - `SessionCreationPolicy.STATELESS`.
+  - L09 s.36: "no sessions (stateless) and … don't use CSRF protection", justified *only* because the token is in a header (s.53–57).
+  - L09 s.11: session-cookie settings are "not needed, as the REST API uses no sessions / cookies".
+  - L04 App s.31: stateless APIs need "some sort of secure «authentication token»".
+- **Applies when:** the project exposes a REST/GraphQL/JSON API consumed by SPAs, mobile apps or machines.
+- **Look for:**
+  - API filter chains that still create sessions (Spring default `IF_REQUIRED`), or that also enable `formLogin`/`httpBasic`. The resulting `JSESSIONID` or browser-cached Basic credentials become ambient credentials while `csrf.disable()` is set.
+  - APIs that accept both cookie and header authentication, leaving the cookie path CSRF-exposed.
+  - API handlers reading authentication from `HttpSession`/`req.session`.
+  - Token filters that skip some API paths.
+  - Username/password sent on every request (L09 s.21).
+  - Custom tokens that violate the four properties (no expiry; DB-stored without TTL).
+- **Language hints:**
+  - Java/Spring: `sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))`, `oauth2ResourceServer(o -> o.jwt(...))`, `addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)`; `.httpBasic()`/`.formLogin()` in the same chain as `/api/**`.
+  - Node: `express-session` mounted globally (also for `/api`); passport `session: false` missing.
+  - Python: DRF `DEFAULT_AUTHENTICATION_CLASSES` with `SessionAuthentication` (enforces CSRF — check for exemptions) or `BasicAuthentication`.
+  - PHP/Laravel: Sanctum stateful domains (`SANCTUM_STATEFUL_DOMAINS`, `EnsureFrontendRequestsAreStateful`) vs token mode.
+  - Go: handlers falling back from the header to a cookie.
+  - C#: cookie as the default scheme + `[Authorize]` on API controllers without `AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme`.
+  - Ruby: `ActionController::API` vs `ActionController::Base` with cookies; `protect_from_forgery with: :null_session`.
+- **Pass criteria:**
+  - API endpoints authenticate only via explicit per-request credentials (bearer token, API key, mTLS).
+  - No server session is created or consulted for API authentication.
+  - Intentional cookie-based API auth (BFF, Sanctum SPA mode) is documented and paired with CSRF protection and strict CORS (WEB).
+  - Tokens satisfy the four course properties.
+- **Verify before reporting:**
+  - Mixed SSR + API apps legitimately keep sessions for the web part — check chain/route separation (`securityMatcher("/rest/**")`).
+  - DRF `SessionAuthentication` enforces CSRF by default.
+- **Secure pattern:** The L09 REST `SecurityConfig`:
+  - `STATELESS`;
+  - `csrf.disable()`, justified by header tokens;
+  - the JWT filter;
+  - `.anyRequest().denyAll()`;
+  - `AuthenticationEntryPoint` → 401, `AccessDeniedHandler` → 403.
+- **Insufficient fixes / anti-patterns:**
+  - Disabling CSRF on an API that also accepts cookies.
+  - HTTP Basic on an API that browsers also call (cached credentials are ambient).
+- **Rating hints:** An ambient-credential fallback with CSRF disabled → CSRF against the API (impact High, likelihood Moderate–High). Otherwise Low (hygiene).
+- **Fix constraints (for remediation tasks):**
+  - Confirm every SPA and mobile client sends the header before removing cookie/session auth from the API.
+  - Separate the filter chains for web and API.
+  - Regression tests:
+    - an API request with only a session cookie → 401;
+    - with only Basic → 401 (if not intended);
+    - API responses contain no `Set-Cookie`.
+
+### SESS-13 — Revocation, refresh tokens and rotation [added]
+
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-294 · OWASP A07:2021, API2:2023 · typically a *flaw*
+- **Course:**
+  - L09 s.30 notes: self-contained tokens have a revocation problem (role changes; "the validity period could be chosen much longer than one hour"). The course solves it with a per-request DB lookup, and deleting a user revokes their tokens (Lab 9 filter).
+  - L06 S06-10 "recover": can credentials or sessions be revoked or forced to rotate?
+  - Refresh tokens and denylists are not covered → [added].
+- **Applies when:** tokens outlive a short session, refresh tokens or API/personal access tokens exist, or the business needs immediate revocation (admin kill switch, compromised account, logout everywhere).
+- **Look for:**
+  - No way to revoke a single token or all of a user's tokens (no `jti` denylist, per-user token version / security stamp, or session table).
+  - Refresh-token weaknesses:
+    - long-lived self-contained JWTs with no server state;
+    - not rotated on use, and no reuse detection;
+    - not bound to a client;
+    - kept in JS-readable storage;
+    - not revoked on logout or password change.
+  - Long access-token lifetimes because refresh was never implemented.
+  - API or personal access tokens that never expire (Laravel Sanctum `expiration => null` default), are stored in plaintext, or have no revoke UI or last-used tracking.
+- **Language hints:**
+  - Java/Spring: Spring Authorization Server `TokenSettings.reuseRefreshTokens(false)`, `accessTokenTimeToLive(...)`.
+  - Node: custom refresh logic with Redis — check rotation and `jti` reuse detection.
+  - Python: SimpleJWT `ROTATE_REFRESH_TOKENS`, `BLACKLIST_AFTER_ROTATION` (needs the `token_blacklist` app), `ACCESS_TOKEN_LIFETIME` (default 5 min).
+  - PHP/Laravel: `config/sanctum.php` `expiration`; Passport `tokensExpireIn`/`refreshTokensExpireIn`.
+  - Go: custom implementations — verify rotation and hashed storage.
+  - C#: Identity bearer tokens (`MapIdentityApi`: access 1 h, refresh 14 days) and `UpdateSecurityStampAsync`.
+  - Ruby: devise-jwt revocation strategies (`JTIMatcher`, `Denylist`, `Allowlist`; `Null` = none); Doorkeeper `use_refresh_token`, `reuse_access_token`.
+- **Pass criteria:**
+  - A revocation path matches the risk (logout, password change, admin revoke).
+  - Refresh tokens are:
+    - opaque and random (≥128 bit);
+    - stored hashed;
+    - rotated on every use, with reuse detection that revokes the token family;
+    - bound to the user and client;
+    - revoked on logout and password change.
+  - Access tokens are short-lived: course 1 h; ≤15 min is common when refresh exists.
+  - Long-lived API tokens expire, are hashed at rest, scoped and revocable.
+- **Verify before reporting:**
+  - Purely short-lived tokens plus a per-request user lookup (the course design) can satisfy this check → `pass`/`partial`.
+  - IdP-managed refresh (Keycloak etc.) → check the client configuration.
+- **Secure pattern:** A refresh-token family with rotation and reuse detection, or a `tokenVersion` claim compared with the DB value on each request (cheap revocation).
+- **Insufficient fixes / anti-patterns:**
+  - "Logout = delete the token on the client" with week-long JWTs.
+  - Refresh tokens as long-lived JWTs with no server state.
+- **Rating hints:** No revocation after a compromise → the impact persists until expiry. Moderate; High when tokens live for weeks or months.
+- **Fix constraints (for remediation tasks):**
+  - Rotation changes client logic (store the new refresh token each time) — support both behaviours during migration.
+  - Never-expiring API keys need a grace period and owner notification.
+  - Regression tests:
+    - refresh-token reuse → the family is revoked;
+    - refresh fails after logout;
+    - a revoked user gets 401 within the defined lag.
+
+## Course lessons & pitfalls (quick reference)
+- **The session ID is the session.** Usually only the ID identifies a session; stolen or guessed = hijacked [L04 P2 s.11]. Test weak IDs first. A single ID tells you nothing about randomness: analyse many (Sequencer: `WEAKID` 2 bits vs ~115 bits) [L04 P2 s.13–15].
+- **Randomness.** ≥128-bit random IDs; Tomcat's 16 bytes are OK. Never `java.util.Random` or time seeds (Planet Poker, Netscape) [L04 P2 s.19; L08 v05; L03 s.12; L07 S07-12].
+- **New ID at login.** It happens automatically only with the framework's integrated login; custom login code must do it itself [L03 s.14 K4; L04 P2 s.18–19; L08 v05].
+- **Cookies only.** URL session IDs (`;jsessionid=`) enable fixation even for victims with cookies enabled, and they leak via logs [L04 P2 s.17, s.19].
+- **The session blueprint.** Long random ID, no expiry, HttpOnly + Secure + SameSite, a new ID after login, destroyed at logout. "When using other technologies, always verify this" [L08 v05].
+- **Cookie flags.** `secure=true` only for HTTPS-only apps. HttpOnly: "don't disable it". No Domain = host-only; setting a Domain includes subdomains [L08 v05].
+- **Timeouts.** Idle timeout ~10 min; the 30-min default is "quite long". No persistent auth cookies where money is involved [L04 P2 s.19; L08 v05].
+- **API tokens.** Unforgeable, expiring, cheap to verify, stateless. JWT HS256 is secure only while the key stays secret; use RSA for many verifiers; 1 h validity [L09 s.21–24].
+- **Key handling.** Don't hard-code the JWT key (`marketplace_12345678901234567890`); use a file with minimal permissions or an HSM [L09 s.24 notes]. The dictionary secret `pyramid` was cracked by John [Lab 8 Ch7].
+- **Pin the algorithm.** A case-sensitive `none` blacklist let `None`/`NONE` through [Lab 8 Ch6].
+- **Server-side role lookup.** Look the role up per request instead of storing it in the JWT, so role changes and deletions take effect [L09 s.30 notes]. Security state stays on the server, never in hidden fields [L03 s.18].
+- **Header, not cookie, for APIs.** Send API tokens in the `Authorization` header, not cookies (CSRF; HttpOnly and SameSite don't help REST APIs) [L09 s.53–57, s.66].
+- **Token storage.** SPA tokens belong in sessionStorage, not localStorage. XSS can still steal them, so XSS prevention is mandatory [L09 s.58–59, s.64; Lab 4.3/4.5; Lab 8 Ch1].
+- **Typical exam findings.** Missing `Secure`, a session cookie expiring in 2030, and a session issued before authentication [Exam Q4e].
+
+## Boundaries
+- **In scope:** everything that keeps a user authenticated after login:
+  - session ID generation, rotation, transport and cookie attributes;
+  - timeouts and remember-me;
+  - logout and server-side invalidation;
+  - JWT/bearer and opaque token signing, key strength, verification, claims, lifetime, storage, transport, revocation and refresh;
+  - client-side session stores;
+  - where per-request identity and role come from;
+  - stateless-API session policy.
+- **Out of scope** (other modules):
+  - **AUTHN** — password verification, hashing, throttling, enumeration, reset/change flows (including reset-token randomness), MFA, login transport, and constant-time comparison of secrets.
+  - **WEB** — CSRF tokens and CSRF exploitability, SameSite *as a CSRF defense*, and CORS. SESS only flags ambient-credential designs and cookie attributes.
+  - **XSS** — the XSS sinks themselves. SESS-07/SESS-11 rate only how sessions and tokens raise XSS impact.
+  - **ERR** — general logging. SESS-08 covers only tokens and session IDs written to logs.
+  - **AUTHZ** — correctness of role, ownership and function-level checks. SESS-05 checks only where authorization data comes from.
+  - **CRYPTO** — TLS configuration and general crypto algorithm choices.
+  - **DATA** — secrets committed to the repository. SESS-03 rates key strength, rotation and the token-forgery consequence, and cross-references DATA.
