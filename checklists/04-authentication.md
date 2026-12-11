@@ -1,11 +1,11 @@
 ---
 id: AUTHN
 title: Authentication & Credential Management
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: The project verifies the identity of users, clients or services (login forms, API login/token endpoints, HTTP Basic, OAuth/OIDC callbacks, API keys, webhooks, service-to-service calls) or stores, changes or recovers user passwords.
 course_refs: L01; L02 s.12; L03 K2, K3, K4, K7 (s.11-12, s.14, s.18, s.21-22); L04 P2 s.3-10, P3 s.5, App s.6-8, s.13-14, s.18-22, s.27-31; L06 S06-5..6, S06-10..14, S06-20..27; L07 (HMAC, JSSE); L08 (Marketplace v04-v05); L09 s.7, s.11-12, s.20-25 (Marketplace v07); L10; L11; Lab 1; Lab 3; Lab 4; Lab 5; Lab 8 Ch3/Ch4; Lab 9 Tasks 1.3, 2.1, 2.2, 4.2; Exam Q1, Q6b
-standards: OWASP A07:2021; OWASP ASVS 4.0 V2 (Authentication); OWASP API2:2023; NIST SP 800-63B; CWE-287, CWE-306, CWE-307, CWE-521, CWE-916, CWE-204, CWE-208, CWE-640, CWE-620, CWE-798, CWE-288, CWE-290
+standards: OWASP A07:2025 Authentication Failures (A07:2021), A10:2025 Mishandling of Exceptional Conditions; OWASP ASVS 5.0 V6 (Authentication), V10 (OAuth and OIDC); OWASP API2:2023; NIST SP 800-63B-4 (July 2025); W3C WebAuthn Level 3; RFC 9700 (OAuth 2.0 Security BCP); CWE-287, CWE-306, CWE-307, CWE-521, CWE-916, CWE-204, CWE-208, CWE-640, CWE-620, CWE-798, CWE-288, CWE-290, CWE-294, CWE-346, CWE-601
 ---
 
 # Authentication & Credential Management
@@ -31,14 +31,14 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 5. **Find every password write path.** Check registration, change, reset, admin create, seeds/migrations and imports for the hash scheme and policy (AUTHN-03, -11), and for credential leaks in responses and logs (AUTHN-16).
 6. **Check throttling on each entry point.** Determine the throttle key, its ordering, blocking semantics and DoS safety (AUTHN-04). Check for alternate paths that skip it (AUTHN-07).
 7. **Walk the recovery and account-change flows.** Look at token generation, lifetime, binding and messages (AUTHN-06, -10).
-8. **Check for credential and bypass leftovers.** Look for hard-coded or default credentials, seeds, bypass flags and test controllers (AUTHN-05). Check machine-to-machine authentication (AUTHN-13), MFA (AUTHN-15) and federation (AUTHN-17).
+8. **Check for credential and bypass leftovers.** Look for hard-coded or default credentials, seeds, bypass flags and test controllers (AUTHN-05). Check machine-to-machine authentication (AUTHN-13), MFA (AUTHN-15), federation (AUTHN-17), passkeys (AUTHN-18) and an own authorization server (AUTHN-19).
 9. **Check deployment context before rating.** Profiles, gateways/IdPs in versioned infra code, and test-only code. Then mark each check pass / fail / partial / na / not_verified with file:line evidence.
 
 ## Checks
 
 ### AUTHN-01 — Authentication enforced on every non-public endpoint
 
-- **Classification:** Kingdom K3 Security Features (incomplete/inconsistent access control) · STRIDE S, E · CWE-306, CWE-287 · OWASP A07:2021, API2:2023 · typically a *flaw* (no central deny-by-default design); a *bug* when one route was forgotten
+- **Classification:** Kingdom K3 Security Features (incomplete/inconsistent access control) · STRIDE S, E · CWE-306, CWE-287 · OWASP A07:2025 (A07:2021), API2:2023 · typically a *flaw* (no central deny-by-default design); a *bug* when one route was forgotten
 - **Tier:** P1 — missing authentication; CWE-306
 - **Course:**
   - L08 (v04): the new admin area "was available as intended, but unfortunately to every user" because of `anyRequest().permitAll()`.
@@ -105,7 +105,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-02 — Credential verification cannot be bypassed (fail-closed login logic)
 
-- **Classification:** Kingdom K3 Security Features / K5 Error Handling (fail-open) / K7 Encapsulation (client-side state) · STRIDE S, E · CWE-287, CWE-303, CWE-636, CWE-697 (CWE-89 / CWE-943 when injection is the vector) · OWASP A07:2021 · typically a *bug*
+- **Classification:** Kingdom K3 Security Features / K5 Error Handling (fail-open) / K7 Encapsulation (client-side state) · STRIDE S, E · CWE-287, CWE-303, CWE-636, CWE-697 (CWE-89 / CWE-943 when injection is the vector) · OWASP A07:2025 (A07:2021), A10:2025 (fail-open) · typically a *bug*
 - **Tier:** P1 — login bypass logic, high impact
 - **Course:**
   - L06 S06-12 Fail Securely: `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`. An exception during login grants admin rights.
@@ -175,7 +175,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-03 — Password storage uses a salted, adaptive (slow) hash
 
-- **Classification:** Kingdom K3 Security Features (password management, weak crypto) · STRIDE I (→ S) · CWE-256, CWE-257, CWE-759, CWE-760, CWE-916, CWE-328 · OWASP A02:2021, A07:2021 · a *flaw* (scheme choice) or *bug* (wrong use)
+- **Classification:** Kingdom K3 Security Features (password management, weak crypto) · STRIDE I (→ S) · CWE-256, CWE-257, CWE-759, CWE-760, CWE-916, CWE-328 · OWASP A04:2025 (A02:2021), A07:2025 (A07:2021) · a *flaw* (scheme choice) or *bug* (wrong use)
 - **Tier:** P1 — weak password hashing grep-able
 - **Course:**
   - L08 (v04), five options:
@@ -272,7 +272,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-04 — Online guessing protection: throttling, spraying resistance, no permanent lockout
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S (D for lockout abuse) · CWE-307, CWE-799, CWE-645 · OWASP A07:2021, API2:2023, API4:2023 · typically a *flaw* (control missing by design)
+- **Classification:** Kingdom K3 Security Features · STRIDE S (D for lockout abuse) · CWE-307, CWE-799, CWE-645 · OWASP A07:2025 (A07:2021), API2:2023, API4:2023 · typically a *flaw* (control missing by design)
 - **Tier:** P1 — stuffing/spraying; ASVS 6.3.1 L1
 - **Course:**
   - L04 P2 s.4–8:
@@ -361,7 +361,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-05 — No hard-coded, default or backdoor credentials
 
-- **Classification:** Kingdom K3 Security Features (password management: hard-coded / empty / in config) · STRIDE S, E · CWE-798, CWE-259, CWE-1392, CWE-1393, CWE-912 · OWASP A07:2021, A05:2021 · a *flaw* (backdoor, default account) or *bug*
+- **Classification:** Kingdom K3 Security Features (password management: hard-coded / empty / in config) · STRIDE S, E · CWE-798, CWE-259, CWE-1392, CWE-1393, CWE-912 · OWASP A07:2025 (A07:2021), A02:2025 (A05:2021) · a *flaw* (backdoor, default account) or *bug*
 - **Tier:** P1 — default/backdoor credentials grep-able
 - **Course:**
   - L03 s.21 (Exercise 2): `private String correctPassword = "zhaw";` — a poor password "stored in plaintext within the code" (acknowledged as an issue).
@@ -416,7 +416,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-06 — Password reset / account recovery is not a weaker side door
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-640, CWE-330, CWE-613, CWE-204 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-640, CWE-330, CWE-613, CWE-204 · OWASP A07:2025 (A07:2021), A06:2025 (A04:2021) · typically a *flaw* (design)
 - **Tier:** P1 — reset flaws lead to account takeover
 - **Course:**
   - L04 P2 s.9:
@@ -451,6 +451,9 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
   - Different responses for existing and unknown accounts (AUTHN-09), and no throttling of reset requests or code guessing (AUTHN-04).
   - The original password, or a permanent new password, sent by e-mail.
   - Sessions and tokens not revoked after reset (SESS) [added]; the user not notified [added].
+  - [added, ASVS 5.0 6.4.1 L1] Activation codes, invitation codes and initial passwords that are guessable, reusable or never expire.
+  - [added, ASVS 5.0 6.4.3 L2] Reset that logs the user in or clears MFA, so a mailbox alone bypasses the second factor.
+  - [added, ASVS 5.0 6.4.6] Admin "reset" screens where the admin chooses the user's new password instead of triggering the user's own reset.
 - **Language hints:**
   - Java/Spring: usually custom — check `SecureRandom` + an `expires_at` column + deletion on use; Spring Security `oneTimeTokenLogin()` (6.4+) for magic links [added].
   - Node:
@@ -469,6 +472,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
   - No password is ever mailed.
   - Responses are generic and the flow is throttled.
   - High-value apps either offer no self-service reset or require stronger verification.
+  - [added] Activation/invitation codes and initial passwords are CSPRNG-generated, single-use and expire; reset never bypasses an enrolled MFA factor; admins cannot set a user's password directly.
 - **Verify before reporting:**
   - Framework token generators handle randomness and binding, so focus on the configured lifetime, the link host and custom steps.
   - Recovery fully handled by an IdP → `na`.
@@ -495,7 +499,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-07 — Controls cannot be bypassed via alternate authentication paths
 
-- **Classification:** Kingdom K3 Security Features (inconsistent controls) · STRIDE S, E · CWE-288, CWE-424 · OWASP A07:2021 · a *flaw* (parallel paths) or *bug*
+- **Classification:** Kingdom K3 Security Features (inconsistent controls) · STRIDE S, E · CWE-288, CWE-424 · OWASP A07:2025 (A07:2021) · a *flaw* (parallel paths) or *bug*
 - **Tier:** P2 — needs mapping of auth paths
 - **Course:**
   - Lab 9 Task 2.1:
@@ -544,7 +548,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-08 — Identity is not derived from spoofable client-controlled data
 
-- **Classification:** Kingdom K2 API Abuse (wrong security assumptions) / K7 Encapsulation (hidden fields) · STRIDE S · CWE-290, CWE-350, CWE-565, CWE-642, CWE-807 · OWASP A07:2021, A04:2021 · typically a *flaw*
+- **Classification:** Kingdom K2 API Abuse (wrong security assumptions) / K7 Encapsulation (hidden fields) · STRIDE S · CWE-290, CWE-350, CWE-565, CWE-642, CWE-807 · OWASP A07:2025 (A07:2021), A06:2025 (A04:2021) · typically a *flaw*
 - **Tier:** P1 — spoofable identity headers, full bypass
 - **Course:**
   - L03 s.11 K2: a reverse-DNS host-name allow-list (`getHostName`, `gethostbyaddr`) — "DNS is (usually) not secure".
@@ -592,7 +596,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-09 — No username enumeration (messages, status codes, timing, side flows)
 
-- **Classification:** Kingdom K5 Error Handling (information leakage) / K4 Time and State (timing) · STRIDE I · CWE-204, CWE-203, CWE-208 · OWASP A07:2021 · typically a *bug* (a *flaw* when designed in)
+- **Classification:** Kingdom K5 Error Handling (information leakage) / K4 Time and State (timing) · STRIDE I · CWE-204, CWE-203, CWE-208 · OWASP A07:2025 (A07:2021) · typically a *bug* (a *flaw* when designed in)
 - **Tier:** P3 — enumeration is ASVS 6.3.8 L3
 - **Course:**
   - L04 P2 s.4: login behaves differently for existing and non-existing usernames — "not only content, but also response time". Registration says "name already taken".
@@ -648,7 +652,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-10 — Password change and sensitive account changes require re-authentication
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, E, T · CWE-620, CWE-306, CWE-640 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E, T · CWE-620, CWE-306, CWE-640 · OWASP A07:2025 (A07:2021), A06:2025 (A04:2021) · typically a *flaw* (design)
 - **Tier:** P2 — re-auth design; password part is L1
 - **Course:**
   - Lab 9 Task 1.3:
@@ -695,7 +699,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-11 — Password policy enforced server-side
 
-- **Classification:** Kingdom K3 Security Features (weak passwords) · STRIDE S · CWE-521, CWE-1391 · OWASP A07:2021 · typically a *flaw*
+- **Classification:** Kingdom K3 Security Features (weak passwords) · STRIDE S · CWE-521, CWE-1391 · OWASP A07:2025 (A07:2021) · typically a *flaw*
 - **Tier:** P2 — policy quality, lower direct impact
 - **Course:**
   - L04 P2 s.8: e.g. ≥10 characters with ≥1 capital letter, digit and special character, checked against a list of "the most common 1'000'000 passwords" (qwertz, 123456, password).
@@ -709,11 +713,14 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 - **Look for:**
   - Policy checks missing on some password-setting paths (e.g. only on registration).
   - Client-side-only checks (`minlength`, `pattern`, Angular `Validators`); the course requires server-side validation.
-  - A minimum length <10.
+  - A minimum length below the course's 10 (fail below 8). [added] ASVS 5.0 6.2.1 (L1) requires ≥8 and recommends 15; NIST SP 800-63B-4 (July 2025) requires ≥15 for password-only and ≥8 within MFA.
   - A maximum length that is too short (<64) or silent truncation [added].
   - No common or breached-password blocklist.
   - Password equal to the username or e-mail allowed.
   - Admin or bulk-import creation bypassing the policy.
+  - [added, ASVS 5.0 6.2.6/6.2.7 L1] Password inputs not `type="password"`; paste blocked (`onpaste="return false"`, `preventDefault` on `paste`), which defeats password managers.
+  - [added, ASVS 5.0 6.2.8 L1] The password not verified exactly as received: `.trim()`, `.toLowerCase()`, Unicode stripping or truncation before hashing or comparing.
+  - [added, ASVS 5.0 6.2.11] No context-specific word list (product name, company, username variants).
 - **Language hints:**
   - Java/Spring: Bean Validation `@Size(min = …)` or a custom `@ValidPassword` (e.g. Passay) on DTOs used with `@Valid`.
   - Node: `zod`/`joi` schemas and `zxcvbn` executed on the server.
@@ -729,7 +736,8 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
     - A server-side policy on every password-setting path.
     - Minimum length ≥10 (course; ≥12 recommended in L09).
     - A common/breached-password blocklist.
-    - Either the taught composition rules, or [added] a NIST SP 800-63B rev. 4-style length-based policy: ≥15 characters for password-only, ≥8 with MFA, blocklist, no composition rules, no periodic expiry.
+    - Either the taught composition rules, or [added] a NIST SP 800-63B-4 (final, July 2025) length-based policy: ≥15 characters for password-only, ≥8 with MFA, ≥64 allowed, blocklist, no composition rules, no periodic expiry.
+    - [added] The password is hashed exactly as typed (no trim, case folding or truncation); the input is `type="password"` and paste is allowed.
   - **partial:** no blocklist.
   - **fail:** a minimum below 8, or client-side checks only.
 - **Verify before reporting:**
@@ -748,7 +756,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-12 — Credentials only via POST over HTTPS; suitable login mechanism and logout
 
-- **Classification:** Kingdom K3 Security Features (insecure transport/usage) · STRIDE I, S · CWE-319, CWE-523, CWE-598 · OWASP A02:2021, A07:2021 · a *flaw* or *bug*
+- **Classification:** Kingdom K3 Security Features (insecure transport/usage) · STRIDE I, S · CWE-319, CWE-523, CWE-598 · OWASP A04:2025 (A02:2021), A07:2025 (A07:2021) · a *flaw* or *bug*
 - **Tier:** P2 — transport/mechanism config review
 - **Course:**
   - L08 (v04), HTTP BASIC (`.httpBasic(withDefaults())`):
@@ -805,7 +813,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-13 — Service-to-service, API-key and webhook authentication
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, T · CWE-306, CWE-345, CWE-347, CWE-294, CWE-798 · OWASP A07:2021, A08:2021, API2:2023 · typically a *flaw*
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T · CWE-306, CWE-345, CWE-347, CWE-294, CWE-798 · OWASP A07:2025 (A07:2021), A08:2025 (A08:2021), API2:2023 · typically a *flaw*
 - **Tier:** P1 — unauthenticated service/webhook endpoints, common
 - **Course:**
   - L10:
@@ -872,7 +880,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-14 — Secrets compared in constant time (no timing side channel)
 
-- **Classification:** Kingdom K4 Time and State (timing issue) · STRIDE I (→ S) · CWE-208, CWE-385 · OWASP A07:2021, A02:2021 · typically a *bug*
+- **Classification:** Kingdom K4 Time and State (timing issue) · STRIDE I (→ S) · CWE-208, CWE-385 · OWASP A07:2025 (A07:2021), A04:2025 (A02:2021) · typically a *bug*
 - **Tier:** P3 — remote timing attacks hard to exploit
 - **Course:**
   - L03 s.21–22 Exercise 2:
@@ -911,7 +919,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-15 — Multi-factor authentication for high-value accounts and actions
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-308, CWE-287, CWE-307 (OTP brute force) · OWASP A07:2021 · typically a *flaw* (requirement gap) or *bug* (MFA bypass)
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-308, CWE-287, CWE-307 (OTP brute force) · OWASP A07:2025 (A07:2021) · typically a *flaw* (requirement gap) or *bug* (MFA bypass)
 - **Tier:** P2 — MFA state machine; ASVS 6.3.3 L2
 - **Course:**
   - L02 s.12: requirement "Strong user authentication must be used" → control "two-factor authentication using a password combined with a biometric fingerprint".
@@ -943,6 +951,10 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
   - Backup codes: random, hashed and single-use.
   - Disabling or resetting MFA requires re-authentication. "Remember this device" tokens are random, bounded and revocable.
   - Weak factors (SMS/e-mail OTP) for admins; phishing-resistant WebAuthn/passkeys preferred for high-value roles.
+  - [added, ASVS 5.0 6.3.3] Scope: ASVS 5.0 L2 asks for MFA for app access by all users, not only high-value roles; L3 asks for a phishing-resistant, hardware-backed factor. E-mail is not an authentication factor (6.3.6).
+  - [added, ASVS 5.0 6.6.4] Push approval without rate limit or number matching (push bombing).
+  - [added, ASVS 5.0 6.5.6/6.5.8] No way to revoke a lost factor; TOTP checked against client-supplied time instead of server time.
+  - Passkey/WebAuthn verification details → AUTHN-18.
 - **Language hints:**
   - Java: custom provider/filter chains; OTP libraries (`java-otp`, `GoogleAuth`, `aerogear-otp`); WebAuthn4J.
   - Node: `otplib`/`speakeasy` (`window` option), `@simplewebauthn/server`.
@@ -956,6 +968,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
   - It cannot be skipped by calling post-login endpoints or the API directly.
   - OTPs are throttled and single-use.
   - Recovery and disable paths are not weaker than MFA itself.
+  - [added] Push factors are rate-limited with number matching; factors can be revoked; OTPs are checked against server time. Against ASVS 5.0 L2, MFA covers all users (report a gap for non-admin users as a requirement gap, not a bug).
 - **Verify before reporting:**
   - MFA delegated to an IdP → check that the app requires it for admin areas, e.g. via the `acr`/`amr` claims [added].
   - Absent MFA is a finding only where requirements or risk call for it. Rate it as a requirement gap, not a bug.
@@ -976,7 +989,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-16 — Passwords and hashes never flow back to clients or into logs
 
-- **Classification:** Kingdom K5 Error Handling / K7 Encapsulation · STRIDE I · CWE-200, CWE-213, CWE-522, CWE-532 · OWASP A02:2021, API3:2023 · typically a *bug*
+- **Classification:** Kingdom K5 Error Handling / K7 Encapsulation · STRIDE I · CWE-200, CWE-213, CWE-522, CWE-532 · OWASP A04:2025 (A02:2021), API3:2023 · typically a *bug*
 - **Tier:** P1 — hashes in API responses, grep-able
 - **Course:**
   - L04 App s.8: indicators of plaintext storage are a recovery mail with the original password and a change form with the old password pre-filled — "The password should NEVER flow from server to client".
@@ -1015,7 +1028,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 
 ### AUTHN-17 — Federated login (OAuth 2.0 / OIDC / SAML) validated correctly [added]
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-287, CWE-347, CWE-352 (login CSRF), CWE-601 · OWASP A07:2021 · a *bug* (custom glue) or *flaw* (identity mapping)
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-287, CWE-347, CWE-352 (login CSRF), CWE-601 · OWASP A07:2025 (A07:2021) · a *bug* (custom glue) or *flaw* (identity mapping)
 - **Tier:** P2 — protocol knowledge, custom glue code
 - **Course:** L09 s.23 notes name a separate authentication server issuing JWTs and **OAuth 2.0** as alternatives (also used for social logins with Facebook/Google). The protocol is not covered further, so the checks below are [added]. JWT signature and claim mechanics are in SESS.
 - **Applies when:** the app is an OAuth2/OIDC client (social login, enterprise SSO) or a SAML service provider, or runs its own authorization server.
@@ -1037,7 +1050,14 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
     - custom XML-signature handling;
     - unsigned assertions accepted;
     - `Audience`, `Recipient` or `NotOnOrAfter` ignored;
-    - outdated libraries (signature wrapping).
+    - outdated libraries (signature wrapping);
+    - [added, ASVS 5.0 6.8.3] no assertion-ID replay cache.
+  - [added, RFC 9700 / ASVS 5.0 10.2.2] Several authorization servers without mix-up defense: the client ignores the RFC 9207 `iss` response parameter and uses one shared redirect URI for all of them.
+  - [added, RFC 9700] The client uses ROPC (`grant_type=password`) or the implicit flow, or PKCE with `plain` instead of `S256`.
+  - [added, ASVS 5.0 10.5.3] Issuer metadata (`.well-known/openid-configuration`) fetched from a user-chosen URL, or its `issuer` not compared with the expected value.
+  - [added, ASVS 5.0 6.8.4/10.3.4] `acr`, `amr` or `auth_time` ignored where the app requires MFA or a fresh login at the IdP.
+  - [added, ASVS 5.0 7.6.2] Silent `prompt=none` logins create a local session without user interaction or consent.
+  - The project issues codes or tokens itself → AUTHN-19.
 - **Language hints:**
   - Java/Spring: `oauth2Login()`/`oauth2ResourceServer()` handle state, nonce and validation. The risk is custom `OidcUserService`/`OAuth2UserService` mapping by e-mail.
   - Node: `openid-client` (`callback(…, { state, nonce, code_verifier })`); Passport OAuth strategies (`state: true`).
@@ -1053,6 +1073,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
   - Local accounts are keyed by `iss` + `sub`.
   - E-mail-based linking happens only for verified e-mails from trusted IdPs.
   - Redirect URIs are matched exactly.
+  - [added] Only the code flow with PKCE `S256`; mix-up defense when several authorization servers are configured; `acr`/`amr`/`auth_time` checked where step-up is required; SAML assertion IDs are not accepted twice.
 - **Verify before reporting:** Library defaults usually validate everything, so concentrate on custom callback code and user-mapping code.
 - **Secure pattern:** Authorization-code flow + PKCE, library-side verification, identity mapped by (`iss`, `sub`).
 - **Insufficient fixes / anti-patterns:**
@@ -1065,6 +1086,103 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
     - a callback without or with the wrong `state` is rejected;
     - an ID token with the wrong `aud` or an expired one is rejected;
     - an unverified e-mail does not link to an existing account.
+
+### AUTHN-18 — Passkey / WebAuthn ceremony verification [added]
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-287, CWE-294, CWE-346 · OWASP A07:2025 (A07:2021) · typically a *bug* (glue code around the library)
+- **Tier:** P2 — conditional; mistakes in the glue code mean authentication bypass
+- **Course:** not covered. The course names a "biometric fingerprint" as a second factor (L02 s.12) and phishing as a reason for 2FA (L10); the WebAuthn mechanics below are [added] (W3C WebAuthn Level 3, Recommendation 2026-08-25; ASVS 5.0 6.7.1/6.7.2 L3, 6.3.3, 6.5.6).
+- **Applies when:** the project registers or verifies passkeys or security keys (WebAuthn/FIDO2), e.g. `@simplewebauthn/server`, `py_webauthn`, webauthn4j, `go-webauthn`, Fido2NetLib, `webauthn-ruby`, Spring Security `webAuthn()`.
+- **Look for:**
+  - Challenge handling:
+    - not generated server-side from a CSPRNG (≥16 bytes);
+    - not stored per ceremony, not single-use, or never expiring;
+    - taken from the client request body instead of the server-side store.
+  - `expectedOrigin`/`expectedRPID` missing, wildcarded or derived from request headers (`Host`, `Origin`); over-broad related-origin lists.
+  - `requireUserVerification: false`, or the UV flag unchecked, when the passkey is the only factor; the UP flag ignored.
+  - Assertions not bound to the account: `userHandle` mismatch ignored, credential looked up without its owner, sign counter regressions silently accepted where the authenticator reports counters.
+  - Registration without an authenticated session or re-authentication (an attacker adds a key to another account); credential removal without re-authentication.
+  - Recovery or fallback (e-mail link, SMS, password) much weaker than the passkey, which undoes phishing resistance (→ AUTHN-06, AUTHN-15).
+- **Language hints:**
+  - Java: webauthn4j `WebAuthnManager.verify(...)` with `ServerProperty(origin, rpId, challenge, …)`; Spring Security `webAuthn(w -> w.rpId(...).allowedOrigins(...))`.
+  - Node: `@simplewebauthn/server` `verifyRegistrationResponse`/`verifyAuthenticationResponse({ expectedChallenge, expectedOrigin, expectedRPID, requireUserVerification })`.
+  - Python: `py_webauthn` `verify_authentication_response(expected_challenge=…, expected_origin=…, expected_rp_id=…, require_user_verification=True)`.
+  - PHP: `web-auth/webauthn-lib` `AuthenticatorAssertionResponseValidator`; `lbuchs/WebAuthn`.
+  - Go: `go-webauthn/webauthn` `webauthn.Config{RPID, RPOrigins}`, `FinishLogin(user, sessionData, r)` with `sessionData` from the server.
+  - C#: Fido2NetLib `MakeAssertionAsync(...)` with the stored `AssertionOptions`; `Fido2Configuration.Origins`.
+  - Ruby: `webauthn-ruby` `WebAuthn::Credential.from_get(...).verify(challenge, public_key:, sign_count:, user_verification: true)`.
+- **Pass criteria:**
+  - A maintained library verifies every ceremony against a server-held, one-time, expiring challenge, the exact origin(s) and the exact RP ID.
+  - User verification is required for passwordless login.
+  - Credentials are bound to their account; registering or removing a credential needs an authenticated, recently re-authenticated session.
+  - Recovery paths do not undercut the passkey for high-value accounts.
+- **Verify before reporting:**
+  - Library defaults: most libraries require the expected values as mandatory arguments; check where those values come from, not the library internals.
+  - Passkeys used only as a second factor after a password: missing UV is lower severity.
+  - Passkeys handled entirely by an external IdP → `na` here (AUTHN-17).
+- **Secure pattern:** `challenge = CSPRNG(32)` stored in the server session with a short TTL and deleted on use; `verifyAuthenticationResponse({ expectedChallenge: session.challenge, expectedOrigin: CONFIG.origin, expectedRPID: CONFIG.rpId, requireUserVerification: true })`; look up the credential by ID and compare its owner with the account being logged into.
+- **Insufficient fixes / anti-patterns:**
+  - Checking the challenge only on the client.
+  - Building the expected origin from the request.
+  - Hand-written CBOR/COSE parsing instead of a library.
+  - A passkey login next to an SMS recovery path for admins.
+- **Rating hints:** A missing challenge, origin or account-binding check → authentication bypass or phishable passkey: likelihood Moderate (needs a crafted ceremony), impact High/Very High. Missing UV on a passwordless login → Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Existing credentials stay valid; only the verification parameters change.
+  - Keep the configured RP ID unchanged (changing it invalidates every registered passkey).
+  - Regression tests:
+    - a replayed assertion (same challenge) is rejected;
+    - an assertion for another origin or RP ID is rejected;
+    - a credential of user A cannot log in as user B;
+    - adding a credential without re-authentication is rejected.
+
+### AUTHN-19 — Own OAuth 2.0 authorization server / OpenID Provider follows RFC 9700 [added]
+
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E, I · CWE-287, CWE-294, CWE-352, CWE-601 · OWASP A07:2025 (A07:2021), A01:2025 (A01:2021) · typically a *flaw* (grant and client configuration) or *bug* (custom endpoints)
+- **Tier:** P2 — conditional; needs protocol and library configuration knowledge
+- **Course:** not covered. L09 s.23 notes name a separate authentication server and OAuth 2.0 as alternatives; the server-side rules below are [added] (RFC 9700 / BCP 240, January 2025; ASVS 5.0 10.4.1-10.4.16, 10.6, 10.7). OAuth 2.1 is still an Internet-Draft (draft-ietf-oauth-v2-1-17); cite it as a draft, not as an RFC.
+- **Applies when:** the project issues authorization codes or tokens to clients: Spring Authorization Server, node-oidc-provider, Duende IdentityServer, OpenIddict, django-oauth-toolkit, Doorkeeper, Laravel Passport, Keycloak/IdP realm configuration versioned in the repo, or custom `/authorize` and `/token` endpoints.
+- **Look for:**
+  - `redirect_uri` checked by prefix, regex, substring or wildcard instead of an exact match per client; error responses redirected to unregistered URIs (open redirector, CWE-601).
+  - Implicit (`response_type=token`) or resource-owner password (`grant_type=password`) grants enabled; grants and scopes not restricted per client.
+  - Authorization codes reusable, valid longer than ~10 min, or not bound to `client_id` + `redirect_uri`.
+  - PKCE optional for public clients, `plain` accepted, or a `code_verifier` accepted when no challenge was sent (PKCE downgrade).
+  - Refresh tokens for public clients neither sender-constrained nor rotated with reuse detection; no absolute lifetime; no revocation endpoint.
+  - Confidential clients with weak or `none` authentication; client secrets in the repo; open dynamic client registration; consent skipped for third-party clients (ASVS 10.7).
+  - HTTP 307 redirects after credential POSTs (the browser re-posts the password to the client).
+- **Language hints:**
+  - Java: Spring Authorization Server `RegisteredClient` (`redirectUri`, `authorizationGrantType`, `ClientSettings.requireProofKey(true)`, `TokenSettings.reuseRefreshTokens(false)`, `authorizationCodeTimeToLive`).
+  - Node: `oidc-provider` `clients[].redirect_uris`, `features.pkce`, `rotateRefreshToken`, `features.registration`.
+  - Python: django-oauth-toolkit `ALLOWED_REDIRECT_URI_SCHEMES`, `PKCE_REQUIRED`, `ROTATE_REFRESH_TOKEN`, `AUTHORIZATION_CODE_EXPIRE_SECONDS`; Authlib `AuthorizationServer` grant registrations.
+  - PHP/Laravel: Passport `Passport::enablePasswordGrant()`, `Passport::enableImplicitGrant()`, `tokensExpireIn`/`refreshTokensExpireIn`.
+  - Go: `ory/fosite` `Config` (`EnforcePKCE`, `EnablePKCEPlainChallengeMethod`), `ory/hydra` client config.
+  - C#: Duende `Client` (`AllowedGrantTypes`, `RequirePkce`, `AllowPlainTextPkce`, `RefreshTokenUsage = OneTimeOnly`); OpenIddict `AllowPasswordFlow()`/`AllowImplicitFlow()`.
+  - Ruby: Doorkeeper `grant_flows`, `force_pkce`, `use_refresh_token`, `authorization_code_expires_in`.
+- **Pass criteria:**
+  - Redirect URIs are compared exactly against the registered values per client.
+  - Only the authorization-code grant with PKCE `S256` (plus client credentials for machines); implicit and password grants are off.
+  - Codes are single-use, short-lived (≤10 min) and bound to client and redirect URI.
+  - Grants and scopes are restricted per client; consent is required for third-party clients.
+  - Refresh tokens are rotated with reuse detection or sender-constrained, have an absolute lifetime and can be revoked.
+  - Confidential clients authenticate strongly; no client secrets in the repo.
+- **Verify before reporting:**
+  - Library defaults are often strict (node-oidc-provider, Spring Authorization Server); look for explicit opt-outs and per-client overrides.
+  - First-party-only servers may legitimately skip consent screens.
+  - An IdP configured outside the repo → `not_verified`.
+- **Secure pattern:** A maintained authorization-server framework configured per client: exact redirect URIs, `authorization_code` + PKCE S256, refresh-token rotation, short code lifetime, revocation and introspection endpoints, no implicit or password grant.
+- **Insufficient fixes / anti-patterns:**
+  - Wildcard redirect URIs "for preview environments".
+  - Keeping the password grant for the first-party mobile app.
+  - PKCE "supported" but not required.
+  - Treating `state` handling on the client as a server-side control.
+- **Rating hints:** Redirect-URI or PKCE flaws → code or token theft for any user: likelihood Moderate–High, impact Very High → High/Very High. Missing refresh rotation for public clients → Moderate.
+- **Fix constraints (for remediation tasks):**
+  - Inventory registered clients and their redirect URIs before switching to exact matching; migrate clients off implicit and password grants with a deprecation window.
+  - Regression tests:
+    - an unregistered or suffix-modified `redirect_uri` is rejected without redirecting;
+    - a reused code is rejected (and revokes tokens issued from it);
+    - a token request without `code_verifier`, or with `plain`, is rejected for public clients;
+    - a reused refresh token revokes the token family.
 
 ## Course lessons & pitfalls (quick reference)
 - Broken authentication = attackers obtain credentials by guessing weak passwords or abusing password reset. Online attacks interact directly with the running application [L04 P2 s.3–4].
@@ -1101,6 +1219,8 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
     - machine/webhook authentication;
     - MFA;
     - federation glue;
+    - passkey/WebAuthn ceremony verification (AUTHN-18);
+    - an own OAuth 2.0 authorization server or OpenID Provider (AUTHN-19);
     - credential leakage in responses and logs.
   - Constant-time comparison of any client-supplied secret.
 - **Out of scope** (other modules):

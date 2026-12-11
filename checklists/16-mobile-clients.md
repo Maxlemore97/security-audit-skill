@@ -1,10 +1,10 @@
 ---
 id: MOB
 title: Mobile Client Security
-version: 1.0
+version: 1.1
 applies_when: Mobile app code is present — Android (AndroidManifest.xml, Kotlin/Java with android.*), iOS (Info.plist, Swift/Objective-C, *.xcodeproj), Flutter (pubspec.yaml + lib/*.dart), React Native, Xamarin/.NET MAUI, Ionic/Capacitor/Cordova.
 course_refs: L10 FunnyMoney exercise (business/security goals, assets, DFD, threat agents, threats T1–T23, requirements R1–R16, Notes sheet); L06 S06-25 (certificate warnings), S06-27/28 (keys in binaries, root/jailbreak detection, obfuscation), S06-29/30 (don't trust input and services); L04 P1 s.8 and App s.27-31 (mobile apps use REST APIs; underprotected APIs; "don't assume the attacker won't find out how the API works"); L07 JSSE certificate validation; L09 token storage and client XSS; L11 risk rating
-standards: OWASP MASVS v2 (STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE, PRIVACY); OWASP Mobile Top 10 2024; CWE-922; CWE-312; CWE-926; CWE-295; CWE-602
+standards: OWASP MASVS v2.1.0 (STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE, PRIVACY-1..4); OWASP MASWE (weakness ids per check); OWASP MASTG v2.0.0 profiles L1/L2/R/P; OWASP Mobile Top 10 2024 (M1-M10, incl. M2 supply chain, M6 privacy); OWASP A08:2025 Software or Data Integrity Failures (A08:2021); CWE-922; CWE-312; CWE-926; CWE-295; CWE-602; CWE-494; CWE-359
 ---
 
 # Mobile Client Security
@@ -47,7 +47,10 @@ and never compensate a technical finding.
 5. **For each network flow**: cleartext, certificate validation, pinning, WebView behaviour
    (MOB-07/08).
 6. **Release configuration**: debuggable, test hooks, logging stripped, obfuscation where required
-   (MOB-10).
+   (MOB-10); `[added]` target/min SDK and update enforcement (MOB-15), dynamic code loading and OTA
+   updates (MOB-16), permissions, identifiers, tracking SDKs and privacy declarations (MOB-17),
+   overlay/accessibility/keyboard exposure (MOB-18), resilience controls where the threat model
+   requires MAS-R (MOB-19).
 7. **Cross-check the backend**: for every client-side check, find the server-side counterpart if the
    backend is in the repo; otherwise record an assumption and an open question (MOB-11).
 8. **Rate with the FunnyMoney agents**: cyber criminals (malicious apps, phishing links to modified
@@ -110,7 +113,7 @@ and never compensate a technical finding.
   - What the secret grants: backend admin/API secrets, HMAC request-signing keys, a shared key encrypting local data of all users (T5), cloud credentials (AWS access keys, Firebase service accounts, Twilio, `sk_live_` Stripe keys), OAuth client secrets in public clients, private keys.
 - **Language hints:** grep `(api|secret|private|client)_?(key|secret|token)`, `AKIA[0-9A-Z]{16}`, `-----BEGIN .*PRIVATE KEY-----`, `sk_live_`, `AIza[0-9A-Za-z_-]{35}`.
 - **Pass criteria:** no secret whose disclosure grants more than any app user already has; per-user/per-device secrets are provisioned at runtime and kept in Keystore/Keychain; server-side controls do not rely on an app secret.
-- **Verify before reporting:** distinguish public identifiers by design (`[added]` restricted Google Maps key, Firebase web API key, Stripe publishable `pk_` key → Info, check restrictions) from real secrets; what an attacker can do with it. Never copy full secret values into the finding (redact). Generic secrets in web clients → DATA-14; key handling in crypto code → CRYPTO-04.
+- **Verify before reporting:** distinguish public identifiers by design (`[added]` restricted Google Maps key, Firebase web API key, Supabase `anon` key, Stripe publishable `pk_` key → Info, check restrictions) from real secrets; what an attacker can do with it. Never copy full secret values into the finding (redact). Generic secrets in web clients → DATA-14; key handling in crypto code → CRYPTO-04. `[added]` BaaS public keys are public by design — the control is the backend rules → CFG-15. Model-provider API keys in the app: reported under AI-04 when the AI module applies.
 - **Secure pattern:** move secret-requiring operations to the backend; per-device keys created in the Keystore/Secure Enclave at enrolment; OAuth public client with PKCE instead of a client secret `[added]`.
 - **Insufficient fixes / anti-patterns:** obfuscation (ProGuard/R8, DexGuard, string encryption) as the fix — the course's R6 is an additional measure only; hiding keys in native code; splitting keys.
 - **Rating hints:** shared key protecting all users' data (T5) → High; cloud admin credentials → Critical; restricted public identifiers → Info.
@@ -149,6 +152,7 @@ and never compensate a technical finding.
   - Broadcasts: `registerReceiver(...)` without permission / with `RECEIVER_EXPORTED`, `sendBroadcast(intent)` with sensitive extras and no permission (implicit), sticky broadcasts.
   - Intents: implicit intents carrying tokens/account data (`startActivity`, `startService`), mutable `PendingIntent` (`FLAG_MUTABLE`) wrapping implicit intents, `setResult` returning sensitive data to any caller, activities acting on `getIntent().getStringExtra(...)` (load URL, start transfer, change settings) without validation or user confirmation.
   - `[added]` Task hijacking: `taskAffinity`/`launchMode="singleTask"` misuse (StrandHogg).
+  - `[added]` Intent redirection (MASWE-0032): an exported component takes a nested `Intent` from extras (`getParcelableExtra("next_intent")`) and passes it to `startActivity`/`startService`/`setResult` — the attacker reaches non-exported components or gains URI grants; dynamic receivers on API 34+ registered without `RECEIVER_NOT_EXPORTED`; `PendingIntent` created without `FLAG_IMMUTABLE` (required unless mutability is needed, targetSdk ≥ 31).
 - **Language hints:** `AndroidManifest.xml`; Kotlin/Java `Intent`, `PendingIntent.getActivity(...)`, `ContentProvider`, `BroadcastReceiver`; plugins that add components (check merged-manifest output if present in the repo).
 - **Pass criteria:** only intentionally public components are exported; IPC between own apps uses explicit intents and signature permissions; all IPC input is validated (R7); no sensitive data in implicit intents or unprotected broadcasts.
 - **Verify before reporting:** library-contributed components (merged manifest); the launcher activity must be exported (normal). Injection via provider queries is rated as SQLi by INJ — MOB files the exposure.
@@ -187,6 +191,7 @@ and never compensate a technical finding.
   - iOS `WKWebView`: `userContentController.add(self, name:)` handlers acting without checking `message.frameInfo.securityOrigin`; `evaluateJavaScript("...\(input)")`; `allowFileAccessFromFileURLs` via `setValue`; `loadFileURL(_:allowingReadAccessTo:)` with a broad directory; navigation delegate accepting any server trust; `UIWebView` (deprecated).
   - React Native `react-native-webview`: `originWhitelist={['*']}`, `onMessage` trusting `event.nativeEvent.data`, `injectedJavaScript` with user data, `allowFileAccess`, `allowUniversalAccessFromFileURLs`, `mixedContentMode="always"`.
   - Flutter: `webview_flutter` `JavaScriptMode.unrestricted` + `addJavaScriptChannel` exposing actions; `flutter_inappwebview` `onReceivedServerTrustAuthRequest` → `PROCEED`.
+  - `[added]` OAuth/OIDC login in an embedded WebView (`WebView`/`WKWebView` loading the authorization endpoint, intercepting the redirect in `shouldOverrideUrlLoading`) instead of the system browser (Custom Tabs, `ASWebAuthenticationSession`) — RFC 8252 §8.12, the app can read the credentials (protocol → AUTHN-17); `WebSettings.setSafeBrowsingEnabled(false)` / manifest `EnableSafeBrowsing=false` for remote content.
   - Cordova/Capacitor: `config.xml` `<access origin="*">`, `<allow-navigation href="*">`, Capacitor `server.allowNavigation: ['*']`, `server.cleartext: true`, no CSP in `index.html`, native plugins callable from any loaded origin; tokens in `localStorage` + `innerHTML` (XSS → token theft).
 - **Language hints:** see above.
 - **Pass criteria:** JavaScript and bridges only for bundled or allow-listed HTTPS origins; bridges expose minimal methods and validate origin and input; file/universal access off; SSL errors never bypassed; mixed content blocked; navigation restricted.
@@ -229,6 +234,7 @@ and never compensate a technical finding.
   - Screenshots/app switcher: no `WindowManager.LayoutParams.FLAG_SECURE` on screens with account data/OTPs (Android; Flutter via platform channel or plugin); iOS no overlay/blur in `sceneWillResignActive`/`applicationWillResignActive`.
   - Clipboard: `ClipboardManager.setPrimaryClip(ClipData.newPlainText(..., otp|iban|password))` without `ClipDescription.EXTRA_IS_SENSITIVE` (API 33+) or clearing; iOS `UIPasteboard.general.string = secret` (Universal Clipboard syncs to other devices) instead of `setItems(_:options: [.localOnly: true, .expirationDate: ...])`.
   - Keyboard cache: password fields without `inputType="textPassword"`/`isSecureTextEntry`; sensitive fields without `textNoSuggestions`/`autocorrectionType = .no`.
+  - `[added]` Autofill for credential providers disabled or broken (MASWE-0019): `android:importantForAutofill="no"`/`autofillHints` missing on login fields, iOS fields without `textContentType = .username/.password/.newPassword/.oneTimeCode` — users fall back to weak, reused passwords. Sensitive values shown unmasked by default (PINs, full card/IBAN numbers; MASWE-0036).
   - Notifications: OTPs/amounts on the lock screen (`setVisibility(VISIBILITY_PUBLIC)`), sensitive push payloads.
 - **Language hints:** manifest attributes; `res/xml/backup_rules.xml`; Swift `isExcludedFromBackup`; Kotlin `FLAG_SECURE`, `ClipboardManager`.
 - **Pass criteria:** secrets excluded from backups (or only stored encrypted with non-exportable device keys); sensitive screens protected according to the app's risk level; sensitive values not on the clipboard (or marked sensitive/local/expiring); sensitive inputs not cached; no secrets on the lock screen.
@@ -248,6 +254,7 @@ and never compensate a technical finding.
   - Android: `android:debuggable="true"` hard-coded in the manifest, `buildTypes { release { debuggable true } }`, `minifyEnabled false`/`isMinifyEnabled = false` in release (no R8 shrinking/obfuscation, no log stripping), `android:testOnly="true"`, unguarded `WebView.setWebContentsDebuggingEnabled(true)`.
   - iOS: `get-task-allow = true` in release entitlements, `DEBUG`/test flags in the Release configuration, `ENABLE_TESTABILITY = YES` in Release.
   - Cross-platform: Flutter debug/profile builds distributed, `kDebugMode`-guarded backdoors; React Native `__DEV__` checks, dev menu, Flipper/Reactotron in release, Metro bundle URLs; MAUI `AndroidLinkMode=None` with debug symbols.
+  - `[added]` Debug artifacts shipped (MASWE-0061): JS source maps (`*.map`, `index.android.bundle.map`) or unminified bundles in RN/Capacitor release assets, R8 `mapping.txt` or dSYMs packaged into the APK/IPA, `sourceMap: true` in production Capacitor/Ionic builds.
   - Test hooks in release: staging/test endpoints (`BASE_URL = "https://staging..."`, endpoint switchers), test accounts or login bypass (`if (username == "test")`), hidden debug menus (shake gestures, long-press version label) that disable pinning or show tokens, feature flags enabling them.
 - **Language hints:** `build.gradle(.kts)`, `AndroidManifest.xml`, `*.entitlements`, `project.pbxproj` build settings, `pubspec.yaml` flavors, `app.json`/`metro.config.js`.
 - **Pass criteria:** release builds are non-debuggable and contain no test hooks, staging endpoints or debug menus; minification/obfuscation enabled where the requirement exists (high-value apps).
@@ -289,7 +296,10 @@ and never compensate a technical finding.
   - Biometrics implemented as a boolean UI gate: `BiometricPrompt.authenticate(promptInfo)` without a `CryptoObject` (`onAuthenticationSucceeded` just flips a flag), iOS `LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics)` result used as the gate without Keychain access control — `[added]` bypassable with runtime instrumentation on a rooted/jailbroken device.
   - Keystore/Keychain settings: `setUserAuthenticationRequired(false)` for high-value keys, `setInvalidatedByBiometricEnrollment(false)` / `.biometryAny` (a newly enrolled fingerprint of a thief unlocks) `[added]`.
   - Local PIN with unlimited attempts or stored in plaintext.
+  - `[added]` No device secure lock required (MASWE-0017): keys or tokens used without checking `KeyguardManager.isDeviceSecure()` / without `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` for high-value apps.
+  - `[added]` Fallback to the device credential for sensitive transactions (MASWE-0021): `BIOMETRIC_STRONG or DEVICE_CREDENTIAL`, `setDeviceCredentialAllowed(true)`, iOS `.deviceOwnerAuthentication` (passcode fallback) where biometrics-only or server step-up is required — an acquaintance who knows the screen PIN can confirm.
   - Missing server-side session control: logout only clears local storage, no device list / remote revocation, no step-up authentication on the server for sensitive operations.
+  - `[added]` Sensitive data left after logout or session end (MASWE-0024): WebView cookies/`localStorage`/cache, HTTP caches, local databases and files not cleared; Keychain items surviving app reinstall (iOS keeps them) without a first-launch cleanup.
 - **Language hints:** Kotlin `BiometricPrompt.CryptoObject`, `KeyGenParameterSpec.Builder.setUserAuthenticationRequired/setUserAuthenticationParameters` · Swift `LAContext`, `SecAccessControlCreateWithFlags(..., .biometryCurrentSet, ...)` · Flutter `local_auth` (boolean only) vs Keystore-backed plugins · RN `react-native-biometrics` (signature-based) vs boolean libraries.
 - **Pass criteria:** high-value actions require fresh user authentication that is cryptographically bound (Keystore/Keychain key gated by user authentication, server-verified signature) or re-entered credentials; tokens short-lived and revocable; remote device revocation exists.
 - **Verify before reporting:** the app's risk profile and threat agents (banking vs to-do app); server-side token lifetime/revocation → SESS-06/09/13; MFA policy → AUTHN-15.
@@ -312,6 +322,7 @@ and never compensate a technical finding.
   - Local SQL built by concatenation: `rawQuery("... " + input)`, `execSQL` with user data.
   - Data read back from preferences/files assumed trusted although T6/T7 show they can be modified on a rooted/stolen device.
   - Push payloads or clipboard content triggering navigation or actions without validation.
+  - `[added]` Untrusted content (notifications, messages, scanned text, web pages, other apps' shares) passed into on-device or remote LLM features whose output drives actions or tools (CWE-1427, now mapped to MASWE-0050; AI module owns prompt-injection details when it applies).
 - **Language hints:** see above.
 - **Pass criteria:** every external source is validated with allow-lists (length, charset, format, range) and rejected on failure; rendered data is encoded; safe parsers and safe deserialization only.
 - **Verify before reporting:** who can supply the input (any app, a physical letter, the server); whether parsed values are shown to the user for confirmation before use.
@@ -341,6 +352,101 @@ and never compensate a technical finding.
 - **Rating hints:** replayable or unbound confirmation → High/Critical for payments (breaks the second factor, FunnyMoney security goal 2); weak but non-replayable key → Medium.
 - **Fix constraints (for remediation tasks):** protocol changes need coordinated backend + app releases with versioning; migrate already enrolled devices; tests for replayed and mismatched nonces (server) and for the confirmation screen content (app).
 
+### MOB-15 — Platform version floor, target SDK and enforced updates
+
+- **Classification:** K* Environment (outdated platform) / K6 Code Quality (deprecated APIs) · STRIDE T, I, E · CWE-1104, CWE-693, CWE-477 · OWASP M8:2024 Security Misconfiguration; MASVS-CODE-1/2; MASWE-0041, 0042, 0043, 0046 · *bug*; *flaw* if a high-value app has no way to force updates `[added]`
+- **Tier:** P2 — fast to read; impact comes indirectly through legacy platform defaults
+- **Course:** `[added]` — extends L03/s17 (replace deprecated components) and L04 App s.24-25 (patch quickly) to mobile platform versions.
+- **Applies when:** Android or iOS app code is present.
+- **Look for:**
+  - Android `targetSdk`/`targetSdkVersion` below the current Play requirement (API 36 for new apps and updates since 2026-08-31) in Gradle, Flutter (`android/app/build.gradle`) or Expo (`app.json` `android.targetSdkVersion`). Lower targets keep legacy defaults: implicit export with intent filters (< 31), cleartext allowed (< 28), user CAs trusted (< 24), mutable PendingIntents (< 31), writable dynamically loaded code (< 34).
+  - Very low `minSdk` or iOS `IPHONEOS_DEPLOYMENT_TARGET` (Podfile `platform :ios`) for high-value apps — devices without security patches stay supported.
+  - Deprecated mobile APIs: `UIWebView`, `SecTrustEvaluate`, `NSKeyedUnarchiver.unarchiveObject(with:)`, `MODE_WORLD_READABLE/WRITEABLE`, `FingerprintManager`, `SafetyNet` Attestation API (shut down → Play Integrity).
+  - No update enforcement: no Play In-App Updates `AppUpdateType.IMMEDIATE`, no server-driven minimum version, and the backend accepts any app version on sensitive APIs (no version header check).
+- **Language hints:** Gradle `targetSdk = 36`, `minSdk` · Flutter `flutter.targetSdkVersion` · Expo `expo-build-properties` · iOS `project.pbxproj` `IPHONEOS_DEPLOYMENT_TARGET` · Kotlin `AppUpdateManager.startUpdateFlowForResult` · backend middleware rejecting `X-App-Version` below a minimum.
+- **Pass criteria:** targetSdk meets the current store requirement; the OS floor matches the app's risk; no deprecated-for-security mobile API on reachable paths; high-value apps have a server-enforceable minimum version.
+- **Verify before reporting:** the value actually used in the release variant (flavors, `gradle.properties`, Flutter defaults); whether legacy behaviour is overridden explicitly (`android:exported="false"`, `cleartextTrafficPermitted="false"`) — then only the missing store compliance remains (Low). Generic deprecated APIs outside mobile → CFG-12.
+- **Secure pattern:** current `targetSdk` with explicit secure manifest attributes; `minSdk` chosen by risk (e.g. ≥ 28 for banking); backend minimum-version check plus immediate in-app update for security releases.
+- **Insufficient fixes / anti-patterns:** raising targetSdk while suppressing the resulting lint warnings; a client-only "please update" dialog the user can dismiss.
+- **Rating hints:** targetSdk < 24/28/31 with a sensitive behaviour actually affected (user CAs trusted, cleartext, implicit export) → Medium; store non-compliance only → Low; missing forced update in a banking app → Medium; low-value app → Info.
+- **Fix constraints (for remediation tasks):** raising targetSdk changes behaviour (storage, exported components, notifications permission, foreground services) — follow the platform migration guide and test the release build; coordinate the minimum-version rollout with the backend.
+
+### MOB-16 — Dynamic code loading and OTA/live-update integrity
+
+- **Classification:** K* Environment / K3 Security Features · STRIDE T, E · CWE-494, CWE-829 · OWASP M2:2024 Inadequate Supply Chain Security, M8:2024; A08:2025 Software or Data Integrity Failures (A08:2021); MASVS-CODE-4; MASWE-0049, 0048 · *flaw* (update design) or *bug* `[added]`
+- **Tier:** P2 — remote code injection, but only present in some apps
+- **Course:** `[added]` — FunnyMoney T3/T7/T16 (replaced or modified app code) is the closest case; OTA update mechanisms are new.
+- **Applies when:** the app loads code at runtime (DEX, native libraries, JS bundles, scripts) or uses over-the-air/live-update services.
+- **Look for:**
+  - Android `DexClassLoader`/`PathClassLoader`/`InMemoryDexClassLoader` loading from external storage, downloads or the network; `createPackageContext(…, CONTEXT_INCLUDE_CODE | CONTEXT_IGNORE_SECURITY)`; `System.load` from writable directories.
+  - iOS `dlopen`/`Bundle(path:)` of downloaded bundles; `JSContext.evaluateScript` of remote code.
+  - `expo-updates` without `codeSigningCertificate`/`codeSigningMetadata` or with an `http://` `updates.url`; CodePush without `CodePushPublicKey`; Capacitor live updates (Appflow, Capgo) or Shorebird patches without signing.
+  - Capacitor/Cordova `server.url` pointing to a remote host in release builds (remote content with native bridge access, → MOB-07).
+- **Language hints:** Kotlin/Java `DexClassLoader(path, ...)`, `System.load(...)` · Swift `dlopen`, `JSContext` · Expo `app.json` `updates.codeSigningCertificate` · RN CodePush `Info.plist`/`strings.xml` `CodePushPublicKey` · Capacitor `capacitor.config.*` `server.url`, `plugins.LiveUpdates`.
+- **Pass criteria:** no code is loaded from writable or remote locations, unless it is served over HTTPS and its signature is verified against a key pinned in the app; release builds load their web content from the bundle.
+- **Verify before reporting:** whether the loaded path is app-private and written only from the APK/IPA; whether the OTA service signs updates by default in the configured version; store policies restrict OTA to JS/asset changes, which does not remove the integrity risk.
+- **Secure pattern:** code signing for OTA (`expo-updates` code signing, CodePush public key, signed Capacitor live updates); dynamic features via Play Feature Delivery instead of custom loaders; bundled web assets via `WebViewAssetLoader`.
+- **Insufficient fixes / anti-patterns:** HTTPS alone (a compromised update server still ships code); a hash fetched from the same server; obfuscating the loader.
+- **Rating hints:** unsigned OTA or remote DEX over HTTP → Critical (code execution in every installed app); unsigned over HTTPS → High; code loaded from app-private storage written only by the app → Low.
+- **Fix constraints (for remediation tasks):** introduce signing with a transition release that ships the public key first; keep the OTA channel working for installed versions; test with a tampered bundle → rejected.
+
+### MOB-17 — Privacy: permissions, identifiers, tracking SDKs, consent defaults and declarations
+
+- **Classification:** K3 Security Features (privacy) · STRIDE I · CWE-359, CWE-250 · OWASP M6:2024 Inadequate Privacy Controls, M2:2024 (third-party SDKs); MASVS-PRIVACY-1..4; MASWE-0066..0074, 0076..0078; GDPR Art. 25 · *flaw* (data-collection design) or *bug* `[added]`
+- **Tier:** P2 — store and GDPR relevance; needs platform knowledge
+- **Course:** `[added]` — relates to FunnyMoney assets (account data) and DESIGN/DATA data-minimisation checks; mobile privacy controls are new.
+- **Applies when:** Android or iOS app code is present.
+- **Look for:**
+  - Permissions beyond the features: `ACCESS_FINE_LOCATION`/`ACCESS_BACKGROUND_LOCATION`, `READ_CONTACTS`, `READ_SMS`, `QUERY_ALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE`, `READ_PHONE_STATE`; unused `NS*UsageDescription` keys; permissions requested at launch instead of in context.
+  - Persistent identifiers (`Settings.Secure.ANDROID_ID`, IMEI/serial/MAC, `AdvertisingIdClient`, `ASIdentifierManager.advertisingIdentifier` without App Tracking Transparency) sent to analytics or the backend.
+  - SDKs collecting before consent: Firebase Analytics collection enabled by default (`firebase_analytics_collection_enabled` not `false`), Facebook `AutoLogAppEventsEnabled`/`AdvertiserIDCollectionEnabled`, AppsFlyer/Adjust/Segment initialised in `Application.onCreate`/`didFinishLaunching` before consent; crash SDKs receiving PII (→ MOB-04); binary SDKs without a known source or version (inventory, CFG-11).
+  - `PrivacyInfo.xcprivacy` missing or contradicting the code (`NSPrivacyTracking`, `NSPrivacyTrackingDomains`, `NSPrivacyCollectedDataTypes`, required-reason APIs such as `UserDefaults`, file timestamps, `systemUptime`); the Play Data safety form is outside the repo (`not_verified`).
+  - No in-app account and data deletion or export; deletion that only clears local data.
+- **Language hints:** `AndroidManifest.xml` `<uses-permission>` · Kotlin `ActivityResultContracts.RequestPermission` · Swift `ATTrackingManager.requestTrackingAuthorization` · iOS `Info.plist` usage descriptions, `PrivacyInfo.xcprivacy` · Flutter `permission_handler` · RN `react-native-permissions`.
+- **Pass criteria:** minimal permissions requested in context; no cross-app identifiers or SDK collection before consent; privacy declarations match the code; an in-app deletion path removes server-side data.
+- **Verify before reporting:** which features use each permission (a maps app needs location); merged-manifest permissions added by libraries; consent handling may live in a CMP SDK — trace its initialisation order. Server-side retention and deletion → DATA/DESIGN.
+- **Secure pattern:** runtime permission requests at the feature, coarse location where enough, analytics disabled until consent (`setAnalyticsCollectionEnabled(true)` after opt-in), app-scoped identifiers, accurate privacy manifest, in-app account deletion calling the backend.
+- **Insufficient fixes / anti-patterns:** a privacy policy text instead of technical defaults; hashing a persistent identifier (still a stable identifier).
+- **Rating hints:** location/contacts/SMS sent to third-party SDKs without consent → High (GDPR, store removal); advertising ID before consent → Medium; superfluous permission unused in code → Low; missing privacy manifest entries → Low (store rejection).
+- **Fix constraints (for remediation tasks):** keep features that legitimately need permissions; gate SDK initialisation on consent without losing crash reporting for consenting users; update store declarations together with the code.
+
+### MOB-18 — UI-level exposure: overlays, accessibility and third-party keyboards
+
+- **Classification:** K7 Encapsulation · STRIDE S, I, T · CWE-1021, CWE-200 · OWASP M8:2024; MASVS-PLATFORM-3; MASWE-0031, 0036, 0039, 0040 · *bug* `[added]`
+- **Tier:** P3 — L2-profile hardening against on-device malware
+- **Course:** `[added]` — FunnyMoney's malicious "harmless-looking game" (threat agent) is the model; overlay and accessibility abuse are new.
+- **Applies when:** the app has credential, confirmation or payment screens and its risk profile is high (banking, payment, wallet, health).
+- **Look for:**
+  - Confirmation and credential screens without `filterTouchesWhenObscured="true"`/`setFilterTouchesWhenObscured(true)` or checks of `MotionEvent.FLAG_WINDOW_IS_OBSCURED`/`FLAG_WINDOW_IS_PARTIALLY_OBSCURED`, and without `Window.setHideOverlayWindows(true)` (API 31+, `HIDE_OVERLAY_WINDOWS` permission) — tapjacking (MASWE-0039).
+  - Sensitive views not flagged `accessibilityDataSensitive` (API 34+); secrets exposed through `contentDescription`/`accessibilityLabel` (MASWE-0040).
+  - High-value iOS apps that do not refuse custom keyboards: no `application(_:shouldAllowExtensionPointIdentifier:)` returning `false` for `.keyboard` (MASWE-0031).
+- **Language hints:** Android XML `android:filterTouchesWhenObscured` · Kotlin `window.setHideOverlayWindows(true)`, `View.setAccessibilityDataSensitive(ACCESSIBILITY_DATA_SENSITIVE_YES)` · Swift `UIApplication.ExtensionPointIdentifier.keyboard` · Flutter/RN via platform channels.
+- **Pass criteria:** high-value screens reject obscured touches and hide overlays; sensitive views are flagged for accessibility services; custom keyboards are blocked where the risk warrants.
+- **Verify before reporting:** the app's risk profile (FunnyMoney agents); minSdk support for the APIs; Compose/Flutter equivalents may be set on the hosting activity.
+- **Secure pattern:** activity-level `setHideOverlayWindows(true)` on payment flows, `filterTouchesWhenObscured` on confirm buttons, `accessibilityDataSensitive` on PIN/OTP views, keyboard extension refusal on credential entry.
+- **Insufficient fixes / anti-patterns:** detecting overlay apps by package name; warning dialogs only.
+- **Rating hints:** confirm-payment button without obscured-touch filtering in a banking app → Medium; missing accessibility flag → Low; low-value app → Info.
+- **Fix constraints (for remediation tasks):** keep accessibility usable (flag only sensitive views, not whole screens); test with an overlay app and TalkBack/VoiceOver.
+
+### MOB-19 — Resilience controls proportionate to risk (MAS-R)
+
+- **Classification:** K* Environment (binary protection) · STRIDE T, E · CWE-693 · OWASP M7:2024 Insufficient Binary Protections; MASVS-RESILIENCE-1..4; MASWE-0051..0060, 0062, 0064, 0065 · *flaw* when the threat model requires MAS-R and nothing is present
+- **Tier:** P3 — defense in depth for high-value apps only
+- **Course:** S06-27/28: root/jailbreak detection and obfuscation only raise the effort, "virtually any security mechanism ... can be defeated"; FunnyMoney R6 (obfuscation as additional measure), R9 (warning only). The MAS-R profile mapping is `[added]`.
+- **Applies when:** the app is high-value (banking, payment, wallet/EUDIW, DRM, gaming with real money) or the threat model (DESIGN-11) asks for resilience.
+- **Look for:**
+  - No Play Integrity / App Attest / DeviceCheck, or tokens never sent to the backend (server-side verification → MOB-11).
+  - No obfuscation: `-dontobfuscate`, `-keep class ** { *; }`, Flutter release without `--obfuscate --split-debug-info`, unminified RN bundle (release flags themselves → MOB-10).
+  - No repackaging, signature or installer-source checks, or a single patchable boolean (`if (isRooted) return`) as the whole control; logic-bearing assets (JS bundles, ML models, config) unsigned.
+  - The threat model requires MAS-R but nothing is present, or resilience is presented as the security control (→ MOB-11).
+- **Language hints:** Kotlin `IntegrityManagerFactory.create(...)` · Swift `DCAppAttestService` · `proguard-rules.pro` · Flutter `flutter build --obfuscate` · RN Hermes bytecode · `PackageManager.getInstallSourceInfo`.
+- **Pass criteria:** MAS-R controls exist where the threat model calls for them, their verdicts are enforced server-side, and they never act as the sole control.
+- **Verify before reporting:** the app's risk profile — missing resilience in an ordinary app is not a finding (S06-27); commercial protectors (DexGuard, iXGuard) may be applied in CI outside the repo → `not_verified`.
+- **Secure pattern:** server-verified Play Integrity/App Attest tokens as a risk signal, R8/obfuscation with targeted keep rules, layered checks spread through the code, signed assets.
+- **Insufficient fixes / anti-patterns:** root detection or obfuscation as the protection of secrets or business rules (→ MOB-01/MOB-11); client-side evaluation of attestation verdicts.
+- **Rating hints:** high-value app with MAS-R required and none present → Low–Medium; ordinary app → Info; resilience used instead of a server-side control → rate as MOB-11.
+- **Fix constraints (for remediation tasks):** keep keep-rules for reflection/serialisation; roll out attestation in monitor mode before enforcing; support devices without attestation (fallback risk decision on the server).
+
 ## Course lessons & pitfalls (quick reference)
 - STRIDE on the mobile DFD reveals the non-obvious threats: T8 (app-private SharedPreferences read via root exploit), T12 (standard HTTPS broken by fake certificates → no override + pinning), T15 (URL-scheme interception → per-message nonce) (FunnyMoney Notes).
 - Everything in the app is readable and modifiable: keys in binaries (T5), root/jailbreak detection and obfuscation only raise the effort (S06-27/28).
@@ -360,3 +466,4 @@ and never compensate a technical finding.
 - Crypto primitives inside the app (modes, IVs, key sizes, randomness API) → **CRYPTO**; MOB covers where keys live and how platform secure storage is used.
 - XSS in web content rendered by hybrid apps → **XSS**; MOB-07 covers WebView configuration and bridges.
 - Vulnerable or unpinned mobile dependencies (Gradle, CocoaPods, SwiftPM, pub, npm) → **CFG-10/CFG-11**; server-side debug settings → **CFG-01**; backdoor credentials → **AUTHN-05**.
+- `[added]` BaaS rules behind public client keys → **CFG-15**; desktop/server updaters → **CFG-17** (MOB-16 covers mobile OTA and dynamic code loading); mobile CI signing, provenance and non-reproducible builds (MASWE-0075) → **INFRA-17**; model-provider API keys in the app and LLM prompt injection → **AI** module when it applies; privacy data minimisation on the server → **DATA**/**DESIGN** (MOB-17 owns the app side).

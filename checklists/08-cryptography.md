@@ -1,11 +1,11 @@
 ---
 id: CRYPTO
 title: Cryptography & Secure Communication
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: Any code that encrypts/decrypts, hashes or MACs for security, signs/verifies, generates security-relevant random values (keys, IVs, tokens), stores or loads key material, or opens/configures TLS connections (clients included) - in practice almost every networked project.
 course_refs: L01 s.26 (Planet Poker); L03 s.12 K3 (insecure randomness, weak encryption); L05 s.26-27; L06 s.8-9, s.12-14, s.20, s.23-29; L07 s.5-68 (JCA, JSSE, appendix); Lab 7 (SLCrypt); L04 App s.3-11, P3 s.39; L09 s.24 + Lab 9 Task 3 (AES-GCM card data); L10 FunnyMoney (T5, T12, R11-R14); Exam Q2e, Q4c, Q5
-standards: OWASP A02:2021 Cryptographic Failures; OWASP ASVS 4.0 V6 Stored Cryptography, V9 Communication; CWE-295, CWE-297, CWE-319, CWE-321, CWE-323, CWE-326, CWE-327, CWE-328, CWE-329, CWE-330, CWE-338, CWE-347, CWE-353, CWE-757, CWE-916
+standards: OWASP A04:2025 Cryptographic Failures (A02:2021); OWASP ASVS 5.0 V11 Cryptography, V12 Secure Communication, V13.3 Secret Management (4.0 V6, V9); NIST IR 8547 (final 2026-10-27), FIPS 203/204/205, SP 800-227, CSWP 39; CWE-208, CWE-295, CWE-297, CWE-319, CWE-321, CWE-323, CWE-326, CWE-327, CWE-328, CWE-329, CWE-330, CWE-338, CWE-347, CWE-353, CWE-757, CWE-916
 ---
 
 # Cryptography & Secure Communication
@@ -50,7 +50,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-01 — TLS certificate and hostname validation never disabled
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, I, T · CWE-295, CWE-297 · OWASP A02:2021, A07:2021 · typically a *bug*. It is a *flaw* if the design gives users or config an option to skip verification.
+- **Classification:** Kingdom K3 Security Features · STRIDE S, I, T · CWE-295, CWE-297 · OWASP A04:2025 (A02:2021), A07:2025 (A07:2021) · typically a *bug*. It is a *flaw* if the design gives users or config an option to skip verification.
 - **Tier:** P1 — disabled cert validation: grep-able, high impact
 - **Course:**
   - JSSE checks only that the certificate chains to the truststore. Per the course, hostname/CN, validity period and revocation "have to be done by the programmer" (L07 s.38-39 notes, s.51 notes).
@@ -125,7 +125,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-02 — TLS on every sensitive channel with secure versions and cipher suites
 
-- **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I, T · CWE-319, CWE-326, CWE-327, CWE-757 · OWASP A02:2021 · a *bug* when misconfigured, a *flaw* when internal hops are designed as cleartext.
+- **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I, T · CWE-319, CWE-326, CWE-327, CWE-757 · OWASP A04:2025 (A02:2021) · a *bug* when misconfigured, a *flaw* when internal hops are designed as cleartext.
 - **Tier:** P1 — cleartext channels and old TLS, ASVS L1
 - **Course:**
   - Requirement "Communication must be done over a cryptographically protected channel" (L02 s.9).
@@ -140,6 +140,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 - **Look for:**
   - Cleartext transport of sensitive data:
     - `http://`, `ws://`, `ftp://`, `ldap://`, SMTP without STARTTLS
+    - opportunistic STARTTLS (SMTP/IMAP/LDAP) that silently falls back to cleartext: nodemailer `secure: false` without `requireTLS: true`, or `ignoreTLS: true`. A04:2025 lists STARTTLS among protocols to avoid; use implicit TLS (RFC 8314) or *enforced* STARTTLS `[added]`
     - `useSSL=false`, `sslmode=disable`
     - raw `Socket`/`ServerSocket`/`net.createServer` for sensitive protocols
     - internal calls in plaintext "because the network is trusted"
@@ -148,6 +149,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
     - `setEnabledProtocols(`, `minVersion`, `ssl_protocols`, `SSLProtocol`
     - removals from `jdk.tls.disabledAlgorithms`
   - Weak suites: cipher strings with `NULL|eNULL|aNULL|EXPORT|anon|RC4|DES|3DES|MD5|PSK` (unless PSK is intended), or `ALL` / `@SECLEVEL=0`.
+  - `[added]` Pinned suite lists with CBC (`*_CBC_*`) or without forward secrecy (static `TLS_RSA_WITH_*`, `kRSA`). A04:2025: "drop CBC cipher suites"; ASVS 5.0 12.1.2 wants recommended suites (L2) and forward-secret suites only (L3).
   - An extra HTTP listener for an API. For browser apps, a missing redirect (HSTS belongs to the web-config module).
   - Weak mTLS:
     - `setWantClientAuth(true)` where client auth is mandatory
@@ -164,7 +166,8 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 - **Pass criteria:**
   - All sensitive channels, including internal ones, use TLS.
   - Minimum version is TLS 1.2 (1.3 preferred).
-  - Suites are ECDHE + AEAD, or library defaults left untouched.
+  - Suites are ECDHE + AEAD, or library defaults left untouched. Pinned lists contain no CBC or static-RSA suites `[added]`.
+  - Mail and directory clients use implicit TLS or enforced STARTTLS, not opportunistic STARTTLS `[added]`.
   - Mandatory mTLS uses "need" with a verified chain and authorization of the client identity.
   - APIs have no cleartext listener.
 - **Verify before reporting:**
@@ -186,6 +189,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Cleartext credentials or card data over the Internet: likelihood high, impact high, so **High/Critical**.
   - TLS 1.0/1.1 enabled alongside 1.2: likelihood low (needs active MITM and a downgradable client), impact medium, so **Low/Medium**.
   - NULL/EXPORT/anon/RC4 suites: **Medium-High**, depending on exposure.
+  - CBC or static-RSA suites offered next to AEAD suites: **Low** `[added]`. Opportunistic STARTTLS carrying credentials across the Internet: **Medium** (one stripped `STARTTLS` capability downgrades it).
 - **Fix constraints (for remediation tasks):**
   - Check logs or metrics for peers still negotiating old versions before disabling them, and roll out in stages.
   - Certificates and keystores stay unchanged.
@@ -193,7 +197,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-03 — Cryptographically secure randomness for every security value
 
-- **Classification:** Kingdom K3 Security Features (insecure randomness). L05 files `java.util.Random` for session IDs under K2 API Abuse. · STRIDE S, I · CWE-330, CWE-338, CWE-337 · OWASP A02:2021 · typically a *bug*. Predictable seeding by design is a *flaw* (Planet Poker, L01 s.26).
+- **Classification:** Kingdom K3 Security Features (insecure randomness). L05 files `java.util.Random` for session IDs under K2 API Abuse. · STRIDE S, I · CWE-330, CWE-338, CWE-337 · OWASP A04:2025 (A02:2021) · typically a *bug*. Predictable seeding by design is a *flaw* (Planet Poker, L01 s.26).
 - **Tier:** P1 — Math.random tokens: common, quick, exploitable
 - **Course:**
   - "Using insecure pseudo random number generators (or seeding secure ones with predictable values) will result, e.g., in weak key material" (L03 s.12).
@@ -213,20 +217,22 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Values shorter than 128 bits used as keys or tokens.
   - Hard-coded "random" values.
   - `SecureRandom.getInstance("SHA1PRNG")` with an explicit seed.
+  - `[added]` UUIDs (`randomUUID`, `uuid4`, `Guid.NewGuid`, `gen_random_uuid()`) used as reset, invitation, API or capability tokens. ASVS 5.0 11.5.1 requires ≥ 128 bits of CSPRNG output and says "UUIDs do not respect this condition".
+  - `[added]` User-space PRNG state shared across `fork()` (pre-fork servers, `multiprocessing`) without reseeding, so children emit identical values; a blocking or exhausted entropy source under heavy load (ASVS 5.0 11.5.2, L3).
 - **Language hints:**
-  - Java: bad `new Random(`, `Math.random()`, `ThreadLocalRandom`, commons-lang `RandomStringUtils.random*` (non-`secure()` variants) · good `new SecureRandom().nextBytes(b)`, `KeyGenerator`, `UUID.randomUUID()` (SecureRandom-backed, 122 bits) `[added]`.
+  - Java: bad `new Random(`, `Math.random()`, `ThreadLocalRandom`, commons-lang `RandomStringUtils.random*` (non-`secure()` variants) · good `new SecureRandom().nextBytes(b)`, `KeyGenerator` · `UUID.randomUUID()` is SecureRandom-backed but has only 122 random bits: fine as an identifier, not as a secret token (ASVS 5.0 11.5.1) `[added]`.
   - Python: bad `random.random/randint/choice/getrandbits/seed`, `numpy.random` · good `secrets.token_bytes(32)`, `secrets.token_urlsafe(32)`, `secrets.choice`, `os.urandom`, `random.SystemRandom()`, PyCryptodome `get_random_bytes`.
-  - Node/JS: bad `Math.random()` · good `crypto.randomBytes(32)`, `crypto.randomInt`, `crypto.randomUUID()`, `crypto.getRandomValues`.
+  - Node/JS: bad `Math.random()` · good `crypto.randomBytes(32)`, `crypto.randomInt`, `crypto.getRandomValues` (`crypto.randomUUID()` only for identifiers, see Verify).
   - Go: bad `math/rand`, `math/rand/v2` · good `crypto/rand` `rand.Read(b)`.
   - .NET: bad `new Random()` · good `RandomNumberGenerator.GetBytes(32)`, `RandomNumberGenerator.GetInt32(`, `RandomNumberGenerator.Fill(`.
   - C/OpenSSL/libsodium: bad `rand()`, `random()`, `drand48()`, `srand(time(NULL))`, `RAND_pseudo_bytes` · good `RAND_bytes(buf, n) == 1` (check the return), `getrandom()`, `arc4random_buf`, `randombytes_buf`.
   - PHP: bad `rand`, `mt_rand`, `uniqid`, `lcg_value`, `str_shuffle` · good `random_bytes`, `random_int`.
-- **Pass criteria:** every security value comes from the platform CSPRNG (or a key generator built on it), without fixed or predictable seeding. Tokens and keys have ≥ 128 bits of entropy.
+- **Pass criteria:** every security value comes from the platform CSPRNG (or a key generator built on it), without fixed or predictable seeding. Tokens and keys have ≥ 128 bits of entropy; a UUID is not a secret token `[added]`.
 - **Verify before reporting:**
   - Trace the value to a security sink: cookie, DB token column, e-mail link, key, IV.
   - `Random` used for retry jitter, sampling, A/B buckets, load balancing, UI shuffles or test data is **not** a finding.
   - A helper named `secureRandom()` may still wrap `Math.random`, so open it.
-  - Java `UUID.randomUUID()` and Python `uuid.uuid4()` are CSPRNG-backed and acceptable for unguessable IDs. `uuid1` (time/MAC based) is not.
+  - Java `UUID.randomUUID()` and Python `uuid.uuid4()` are CSPRNG-backed and acceptable as **identifiers**. As a **secret token** (the value alone grants access) they fail ASVS 5.0 11.5.1 (122 bits): record `partial`, rated **Low**, and recommend 32 random bytes `[added]`. `uuid1`/UUIDv7 (time or MAC based) as a token is a `fail`.
 - **Secure pattern:** `SecureRandom rnd = new SecureRandom(); byte[] t = new byte[32]; rnd.nextBytes(t);` then Base64url-encode. Generate keys with `KeyGenerator.getInstance("AES").init(256)` (L07 s.14). A shared `SecureRandom` instance is thread-safe `[added]`.
 - **Insufficient fixes / anti-patterns:**
   - Hashing a predictable value (`sha256(time)`) is still predictable.
@@ -245,7 +251,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-04 — No hard-coded, embedded or leaked key material
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, S, T · CWE-321, CWE-798, CWE-532 · OWASP A02:2021 · typically a *bug*. It is a *flaw* when no key-provisioning concept exists.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S, T · CWE-321, CWE-798, CWE-532 · OWASP A04:2025 (A02:2021) · typically a *bug*. It is a *flaw* when no key-provisioning concept exists.
 - **Tier:** P1 — hard-coded keys, found quickly
 - **Course:**
   - "Hiding a secret such as a cryptographic key in a code binary is virtually impossible (e.g., search for randomness)". Obscurity test: "If I were publishing the entire design and source code … would it still be secure?" (L06 s.27-28).
@@ -305,7 +311,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-05 — Encryption always provides integrity (AEAD or Encrypt-then-MAC with a keyed MAC)
 
-- **Classification:** Kingdom K3 Security Features · STRIDE T (I via padding oracles) · CWE-353, CWE-327 · OWASP A02:2021, A08:2021 · a *flaw* when the format has no integrity field, a *bug* when a MAC exists but is misapplied.
+- **Classification:** Kingdom K3 Security Features · STRIDE T (I via padding oracles) · CWE-353, CWE-327 · OWASP A04:2025 (A02:2021), A08:2025 (A08:2021) · a *flaw* when the format has no integrity field, a *bug* when a MAC exists but is misapplied.
 - **Tier:** P2 — needs flow tracing of MAC/AEAD (ASVS L2)
 - **Course:**
   - "Encryption should not be used without integrity protection (e.g., a MAC or using a cipher mode such as GCM)". The course's own AESTest and HybridTest are flagged insecure for this reason (L07 s.25, s.56, s.65).
@@ -343,7 +349,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Encrypt-only exports to a trusted recipient still lack integrity. Rate them lower.
 - **Secure pattern:**
   - Preferred: AEAD. `AES/GCM/NoPadding` with a 128-bit tag and the header via `updateAAD`; ChaCha20-Poly1305; libsodium secretbox / XChaCha20-Poly1305; Fernet.
-  - Acceptable as taught: AES-CBC/CTR + HMAC-SHA-256 over header‖IV‖ciphertext with separate keys (Lab 7 option `M`).
+  - Acceptable as taught: AES-CBC/CTR + HMAC-SHA-256 over header‖IV‖ciphertext with separate keys (Lab 7 option `M`). `[added]` Today legacy only: A04:2025 says to avoid CBC and ASVS 5.0 11.3.2 names AEAD, so new formats use AEAD. Existing correct Encrypt-then-MAC is not a finding; note it as info.
 - **Insufficient fixes / anti-patterns:**
   - An unkeyed hash or checksum as integrity (Exam Q2e).
   - MAC over the plaintext, then encrypt.
@@ -360,7 +366,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-06 — Integrity verified before decrypted data is used; failures fail closed
 
-- **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE T, E · CWE-347, CWE-354, CWE-636, CWE-252 · OWASP A02:2021, A08:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE T, E · CWE-347, CWE-354, CWE-636, CWE-252 · OWASP A04:2025 (A02:2021), A08:2025 (A08:2021) · typically a *bug*.
 - **Tier:** P2 — verify-before-use needs control-flow reading
 - **Course:**
   - Fail Securely: a failure must not compromise security. The course lists "MAC check fails → still process data" among fail-open fallbacks (L06 s.12-14).
@@ -409,7 +415,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-07 — No ECB mode (explicit or library default)
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-327 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P1 — ECB grep-able, ASVS L1
 - **Course:**
   - "Make sure not to use ECB mode", "ECB Mode is Evil", "never use ECB mode, but (at least) use CBC" (L07 s.25, s.59-61).
@@ -428,7 +434,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 - **Verify before reporting:**
   - ECB on exactly one block of uniformly random data (wrapping a random key) leaks no patterns. Recommend AES-KW/AEAD but rate Low/Info.
   - Test-only code is not a finding.
-- **Secure pattern:** `Cipher.getInstance("AES/GCM/NoPadding")` with a random IV (12 B standard, 16 B as in the labs) and `GCMParameterSpec(128, iv)`. The course minimum is CBC with a random IV, plus integrity (CRYPTO-05).
+- **Secure pattern:** `Cipher.getInstance("AES/GCM/NoPadding")` with a random IV (12 B standard, 16 B as in the labs) and `GCMParameterSpec(128, iv)`. The course minimum is CBC with a random IV, plus integrity (CRYPTO-05); `[added]` for new code prefer AEAD (A04:2025, ASVS 5.0 11.3.2).
 - **Insufficient fixes / anti-patterns:**
   - Switching ECB to CBC with a fixed or zero IV, which moves the bug to CRYPTO-08.
   - Switching to CBC without adding integrity.
@@ -442,7 +448,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-08 — IVs and nonces fresh, correctly sized, never reused with the same key
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-329, CWE-323, CWE-1204 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-329, CWE-323, CWE-1204 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P2 — static IVs grep-able; uniqueness needs reasoning
 - **Course:**
   - "Never use the same IV twice as long as the key remains unchanged!" and "never use the same keystream twice!" (L07 s.20 notes).
@@ -502,7 +508,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-09 — No broken or deprecated ciphers (DES, 3DES, RC4, Blowfish, RC2)
 
-- **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I · CWE-327, CWE-326 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I · CWE-327, CWE-326 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P1 — broken ciphers grep-able, ASVS L1
 - **Course:**
   - "Even communication protocols that are considered secure often support older algorithms due to backward compatibility (e.g., DES / RC4 / MD5 in TLS)" (L03 s.12).
@@ -531,7 +537,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-10 — No MD5 or SHA-1 for security purposes
 
-- **Classification:** Kingdom K3 Security Features · STRIDE T, S · CWE-328, CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features · STRIDE T, S · CWE-328, CWE-327 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P1 — MD5/SHA-1 grep-able, ASVS L1
 - **Course:**
   - "MD5 and SHA1 are NOT secure!" Java keeps them only for backward compatibility (L07 s.10-11).
@@ -558,9 +564,11 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 - **Insufficient fixes / anti-patterns:**
   - Salting or double-hashing MD5 for integrity.
   - Truncating SHA-256 to 64 bits for security identifiers `[added]`.
+  - `[added]` Truncated digests or tags below 256-bit output where collision resistance is needed (content-addressed integrity, dedup across tenants, signature pre-hashes; ASVS 5.0 11.4.3).
 - **Rating hints:**
   - Signatures or collision-sensitive checks over attacker-influenced data: **Medium-High**. MD5 chosen-prefix collisions are practical; SHA-1 collisions are practical but costly `[added]`.
   - Other uses: usually **Low-Medium**.
+  - `[added]` NIST IR 8547 removes SHA-1 from FIPS-validated modules after 2030. Legacy verify-only use is still `partial` today, with a migration note.
 - **Fix constraints (for remediation tasks):**
   - Stored digests and signatures must stay verifiable. Store the algorithm id with each digest, verify old ones, and write new ones with SHA-256.
   - All verifiers must support the new algorithm (interop), and certificates may need re-issuing.
@@ -568,7 +576,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-11 — RSA encryption uses OAEP; bulk data uses hybrid encryption
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-780, CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-780, CWE-327 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P1 — PKCS#1 v1.5 encryption grep-able, ASVS L1
 - **Course:**
   - `RSA/ECB/OAEPPadding` (PKCS #1 v2): "It's recommended to use OAEPPadding for security reasons". `RSA/ECB/PKCS1Padding` (v1.5) and a bare `"RSA"` (which defaults to it) are not recommended (L07 s.27, s.29 notes). Lab 7 §2.3.8: OAEP "guarantees usage of a secure RSA padding scheme".
@@ -615,7 +623,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-12 — Adequate key lengths and algorithm parameters
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-326 · OWASP A02:2021 · a *bug*; a *flaw* if users or config can choose weak options.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-326 · OWASP A04:2025 (A02:2021) · a *bug*; a *flaw* if users or config can choose weak options.
 - **Tier:** P2 — key sizes ASVS L2 (128-bit security)
 - **Course:**
   - "Using short key lengths" is the first K3 example (L07 s.7).
@@ -631,13 +639,17 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Weak curves: `secp160|secp192|P-192|prime192v1|sect163|P-224` (legacy).
   - HMAC secrets shorter than 32 bytes, and GCM tags under 128 bits.
   - UI or config choices that allow weak sizes or algorithms.
+  - `[added]` Key exchange that accepts peer-chosen or custom DH groups (`DHParameterSpec` from the peer, `dhparam` files under 2048 bits) or skips peer public-key validation for ECDH (no on-curve check in hand-rolled code: invalid-curve attack; ASVS 5.0 11.6.2).
 - **Language hints:** Java `KeyPairGenerator.initialize(1024)`, `keyGen.init(56|64)`, `new ECGenParameterSpec("secp192r1")` · Python `rsa.generate_private_key(public_exponent=65537, key_size=1024)`, `RSA.generate(1024)`, `ec.SECP192R1()` · Node `generateKeyPairSync('rsa', { modulusLength: 1024 })`, `createDiffieHellman(1024)` · Go `rsa.GenerateKey(rand.Reader, 1024)`, `elliptic.P224()` · .NET `RSA.Create(1024)`, `new RSACryptoServiceProvider(1024)`, `new DSACryptoServiceProvider(1024)` · OpenSSL `EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, 1024)`, `RSA_generate_key_ex(r, 1024, …)` · libsodium has fixed sizes (`na`).
-- **Pass criteria:** AES ≥ 128 (256 for long-term data); RSA ≥ 2048 (3072 for protection beyond 2030 `[added]`); EC ≥ 256-bit curves; DH ≥ 2048; random HMAC keys ≥ 256 bits; GCM tag 128. No option exists to pick weaker values.
+- **Pass criteria:** AES ≥ 128 (256 for long-term data); RSA ≥ 2048 (course default); EC ≥ 256-bit curves; DH ≥ 2048; random HMAC keys ≥ 256 bits; GCM tag 128. No option exists to pick weaker values. Peer keys and DH groups are validated or fixed `[added]`.
+  - `[added]` ASVS 5.0 11.2.3 (L2) asks for 128-bit security, i.e. RSA/DH ≥ 3072. Course content wins: RSA-2048 passes, with a hardening note for new keys.
+  - `[added]` NIST IR 8547 (final 2026-10-27): RSA, ECDSA, EdDSA, DH, ECDH and MQV of **every size** are deprecated after 2030 and disallowed after 2035 ("legacy use" afterwards: decrypt or verify only); 112-bit symmetric security is disallowed from 2030. This replaces the older advice "RSA-3072 for protection beyond 2030". Treat it as migration guidance under CRYPTO-22, **not** as a failing finding for today's classical keys.
 - **Verify before reporting:**
   - Small keys in unit tests (for speed) are fine.
   - Keys from an external PKI: check the certificates or config committed to the repo, otherwise `not_verified`.
   - Verifying old signatures made with weak keys is `partial` if new signatures are strong.
   - AES-128 vs AES-256 is **not** a finding.
+  - Classical RSA/ECC keys of adequate size are **not** a finding because of the post-quantum deadlines; record PQ readiness under CRYPTO-22 `[added]`.
 - **Secure pattern:** `KeyGenerator.getInstance("AES").init(256)`; `KeyPairGenerator.getInstance("RSA").initialize(3072)`; or `KeyPairGenerator.getInstance("EC")` with `secp256r1`, or Ed25519.
 - **Insufficient fixes / anti-patterns:**
   - Letting users pick 1024 "for compatibility" (L06 s.24).
@@ -653,7 +665,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-13 — Keys derived properly; no password or string used directly as a key; one key per purpose
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-916, CWE-326, CWE-760 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-916, CWE-326, CWE-760 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P2 — KDF correctness needs parameter review
 - **Course:**
   - A key built from `"InputDataForKey!"` "is much weaker than the one that is randomly generated and … could easily be broken with a dictionary-based attack". Key data based on passwords or user input must be "long and random enough" (L07 s.16).
@@ -712,7 +724,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-14 — Receiver enforces algorithm and integrity policy (no downgrade via untrusted metadata)
 
-- **Classification:** Kingdom K1 Input Validation (untrusted metadata) / K3 Security Features · STRIDE T, I · CWE-757, CWE-347 · OWASP A02:2021 · typically a *flaw* (the message, not the receiver, decides).
+- **Classification:** Kingdom K1 Input Validation (untrusted metadata) / K3 Security Features · STRIDE T, I · CWE-757, CWE-347 · OWASP A04:2025 (A02:2021) · typically a *flaw* (the message, not the receiver, decides).
 - **Tier:** P2 — metadata downgrade needs protocol understanding
 - **Course:**
   - Version-downgrade attacks (NTLM→LM, TLS 1.2→SSL 3.0 POODLE, 4G→GSM) violate Fail Securely (L06 s.14).
@@ -748,7 +760,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-15 — Signatures and MACs verified against trusted keys; sender authenticity and freshness
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, T, R · CWE-347, CWE-295, CWE-294 · OWASP A02:2021, A08:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T, R · CWE-347, CWE-295, CWE-294 · OWASP A04:2025 (A02:2021), A08:2025 (A08:2021) · typically a *flaw*.
 - **Tier:** P2 — trust anchors and freshness need design view
 - **Course:**
   - In Lab 7 the verification certificate is taken **from the message header** with no chain or trust check, so an attacker re-signs with their own key `[added observation]`.
@@ -791,7 +803,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-16 — Constant-time comparison of MACs, tags and digests in verification code
 
-- **Classification:** Kingdom K4 Time and State (timing, as classified by the course) · STRIDE S, T · CWE-208 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K4 Time and State (timing, as classified by the course) · STRIDE S, T · CWE-208 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P3 — timing side channel, ASVS L3
 - **Course:**
   - L03 s.21-22 Exercise 2: an early-exit comparison makes the duration depend on the number of correct characters. That allows left-to-right recovery "much faster than a brute force attack". It is hard over the Internet but "locally or within a LAN is often possible". Fix: always compare all characters.
@@ -801,6 +813,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Variable-time comparisons of MAC or digest values: `==`, `===`, `equals(`, `Arrays.equals(`, `strcmp(`, `memcmp(`, `bytes.Equal(`, `Buffer#equals`, `SequenceEqual(`, `String.Equals(`.
   - Hand-written loops with an early `return false`.
   - Hex or Base64 strings of MACs compared as strings.
+  - `[added]` In custom crypto code (which CRYPTO-21 already questions): branches or table lookups indexed by secret data (S-box arrays, `if (keyBit)` loops, early exits in modular exponentiation); ASVS 5.0 11.2.4 (L3).
 - **Language hints:** Java `MessageDigest.isEqual(a, b)` · Python `hmac.compare_digest(a, b)` / `secrets.compare_digest` · Node `crypto.timingSafeEqual(a, b)` (throws on a length mismatch, so compare fixed-length digests) · Go `hmac.Equal`, `subtle.ConstantTimeCompare` · .NET `CryptographicOperations.FixedTimeEquals` · C `CRYPTO_memcmp`, `sodium_memcmp` · PHP `hash_equals` · Ruby `Rack::Utils.secure_compare`.
 - **Pass criteria:** every MAC, tag or digest comparison in verification code uses a constant-time primitive, or a library `verify` API that compares internally (`Mac`+`isEqual`, `hmac.compare_digest`, AEAD decrypt, `Signature.verify`).
 - **Verify before reporting:**
@@ -821,7 +834,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-17 — Sensitive data at rest encrypted in the application, keys stored apart from the data
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-311, CWE-312 · OWASP A02:2021, A04:2021 · typically a *flaw* (missing control).
+- **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-311, CWE-312 · OWASP A04:2025 (A02:2021), A06:2025 (A04:2021) · typically a *flaw* (missing control).
 - **Tier:** P2 — at-rest encryption design, data classification
 - **Course:**
   - Credit cards and health data cannot be hashed; they must be encrypted (L04 App s.9-11).
@@ -876,7 +889,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-18 — Keys stored with least privilege, separated by purpose, and rotatable
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-320, CWE-732, CWE-522 · OWASP A02:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-320, CWE-732, CWE-522 · OWASP A04:2025 (A02:2021) · typically a *flaw*.
 - **Tier:** P2 — key storage and rotation; HSM part P3
 - **Course:**
   - L04 App s.10: key-storage trade-offs (startup entry, file with minimal permissions, HSM).
@@ -896,6 +909,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Keystores with default or empty passwords (`changeit`, `password`, `""`), private keys in truststores, legacy `JKS` instead of `PKCS12` `[added]`.
   - Private keys serialized unencrypted (`ObjectOutputStream.writeObject(privateKey)`) `[added]`.
   - One key for everything: all tenants, encryption + signing + MAC, prod + test.
+  - `[added]` Oversharing (ASVS 5.0 11.1.1): a symmetric secret held by more than two parties, or a private key copied to more than one service, host or developer machine (same key file in several deployments or images).
   - No key id or version in ciphertext or token formats, so rotation is impossible; no documented rotation procedure.
   - Keys exposed through env dumps or debug endpoints (`/actuator/env`, `phpinfo()`, crash reports) `[added]`. Report under DATA-15, cross-referenced here.
   - In C, key buffers never wiped after use; use `OPENSSL_cleanse` / `sodium_memzero`. A `memset` that the compiler removes is CFG-15 (L03 s.19, insecure compiler optimization).
@@ -913,7 +927,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
     - Key files created with loose permissions at runtime are **FILE-11**.
     - Keys in mobile storage are MOB.
     - CRYPTO-18 owns the key-management design: storage mechanism vs. what the key protects, separation by purpose, key ids, rotation, and zeroization in native code.
-- **Secure pattern:** envelope encryption. Generate a per-record or per-table data key with a CSPRNG and wrap it with a KMS master key. Use a ciphertext header `{version, keyId, iv}` and a keyset with rotation (Tink, Data Protection API) `[added]`.
+- **Secure pattern:** envelope encryption. Generate a per-record or per-table data key with a CSPRNG and wrap it with a KMS master key. At ASVS L3, cryptographic operations run in an isolated module (vault transit, KMS, HSM), so the app never holds the master key (ASVS 5.0 13.3.1, 13.3.3) `[added]`. Use a ciphertext header `{version, keyId, iv}` and a keyset with rotation (Tink, Data Protection API) `[added]`.
 - **Insufficient fixes / anti-patterns:**
   - An HSM as a silver bullet ("not significantly better" if root can use it, L04 App s.10).
   - Rotation by "decrypt everything and re-encrypt in one transaction" without key ids.
@@ -926,7 +940,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-19 — Non-password secrets and tokens stored as hashes, not in plaintext
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-312, CWE-522 · OWASP A02:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-312, CWE-522 · OWASP A04:2025 (A02:2021) · typically a *flaw*.
 - **Tier:** P2 — token-at-rest hashing needs data model
 - **Course:**
   - Store passwords only as hashes: a state-of-the-art hash, salt ≥ 64 bits, many rounds (L04 App s.6-8; that part belongs to AUTHN).
@@ -963,7 +977,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-20 — Crypto APIs used correctly: finalization, tag handling, uniform errors
 
-- **Classification:** Kingdom K2 API Abuse · STRIDE T, I · CWE-325, CWE-252, CWE-203, CWE-209 · OWASP A02:2021 · typically a *bug*.
+- **Classification:** Kingdom K2 API Abuse · STRIDE T, I · CWE-325, CWE-252, CWE-203, CWE-209 · OWASP A04:2025 (A02:2021) · typically a *bug*.
 - **Tier:** P2 — API misuse, padding oracles need expertise
 - **Course:**
   - "The final step always must be a call of `doFinal`" (L07 s.19-24). It pads, removes padding, computes and appends the GCM/CCM tag and flushes buffered bytes. Stream ciphers still need `doFinal`.
@@ -1009,7 +1023,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 
 ### CRYPTO-21 — No home-made crypto or deprecated crypto libraries; crypto agility possible
 
-- **Classification:** Kingdom K3 Security Features (don't invent security functions) / K6 Code Quality (deprecated code) · STRIDE I, T · CWE-327, CWE-1240, CWE-477, CWE-1104 · OWASP A02:2021, A06:2021 · a *flaw* for home-made designs, a *bug* for deprecated API use.
+- **Classification:** Kingdom K3 Security Features (don't invent security functions) / K6 Code Quality (deprecated code) · STRIDE I, T · CWE-327, CWE-1240, CWE-477, CWE-1104 · OWASP A04:2025 (A02:2021), A03:2025 (A06:2021) · a *flaw* for home-made designs, a *bug* for deprecated API use.
 - **Tier:** P2 — home-made crypto quick; agility part P3
 - **Course:**
   - "You shouldn't invent your own security functions … especially cryptography: you'll most likely fail" (L03 s.12).
@@ -1026,6 +1040,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
     - custom block/stream ciphers, padding or MACs (`sha256(key + msg)` is length-extendable `[added]`)
     - a custom key exchange or "secure channel" over sockets instead of TLS
     - custom PRNGs (LCGs), hand-rolled RSA/bignum code, self-written "constant-time" compares
+    - home-made RSA key generation (own prime search, `p` and `q` drawn close together) that can produce Fermat-factorable keys (ASVS 5.0 11.6.1) `[added]`
   - Deprecated or unmaintained libraries and APIs:
     - Python `pycrypto` (PyPI package)
     - Node `crypto.createCipher`/`createDecipher` (removed in Node 22) and `crypto-js` (unmaintained; passphrase mode = MD5 KDF + CBC, no MAC `[added]`)
@@ -1035,7 +1050,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
     - Go `golang.org/x/crypto/openpgp`, `crypto/dsa`
     - outdated Bouncy Castle (`bcprov-jdk15on`)
   - Provider handling: `catch (NoSuchAlgorithmException e)` returning `null` or a weaker cipher; `Security.insertProviderAt(…, 1)` without reason.
-  - No agility: algorithm names hard-wired in many places, and no version or algorithm id in stored formats. Fixing CRYPTO-05/07..13 would then require a big-bang migration.
+  - No agility: algorithm names hard-wired in many places, and no version or algorithm id in stored formats. Fixing CRYPTO-05/07..13 would then require a big-bang migration. `[added]` NIST CSWP 39 (Crypto Agility) and ASVS 5.0 11.2.2 expect algorithms and keys to be swappable and data re-encryptable; the post-quantum part is CRYPTO-22.
 - **Language hints:** grep `xor|\^\s*key|rot13|caesar|obfuscat|scramble|base64.*(encrypt|secret)` in non-library code · Python `from Crypto.Cipher` with `pycrypto` in requirements · Node `createCipher(`, `require("crypto-js")` · .NET `new RijndaelManaged()`, `new TripleDESCryptoServiceProvider()` · PHP `mcrypt_encrypt(` · C `AES_set_encrypt_key(`, `RSA_public_encrypt(` (pre-EVP APIs) · Java `Security.addProvider(`/`insertProviderAt(`, `getInstance(…, "BC")` with an old `bcprov` version.
 - **Pass criteria:**
   - Only vetted libraries are used: JCA/JSSE, `cryptography`, PyCryptodome, libsodium, Go `crypto/*` + `x/crypto`, modern .NET classes, OpenSSL 3 EVP, Tink.
@@ -1063,22 +1078,53 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
   - Library upgrades can change defaults (OAEP hash, PBKDF2 iterations, GCM IV size): pin explicit parameters to keep interop.
   - Regression: known-answer and round-trip tests for the replacement; legacy data decrypts through the legacy path; the dependency scanner (OWASP Dependency-Check, pip-audit, npm audit, govulncheck) is clean for the crypto libraries.
 
+### CRYPTO-22 — Cryptographic inventory and post-quantum migration readiness [added]
+
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-327, CWE-1240 · OWASP A04:2025 (A02:2021) · typically a *flaw* (missing plan or agility by design).
+- **Tier:** P3 — deadlines are 2030/2035 with no current exploit; long-lived confidential data or signatures raise the priority
+- **Course:** not taught `[added]`. Builds on the course's agility and "re-use proven components" lessons (CRYPTO-21; L06 s.23). Sources: ASVS 5.0 11.1.2 (L2), 11.1.3, 11.1.4 (L3), 11.2.2; NIST IR 8547 final (2026-10-27), FIPS 203 ML-KEM / 204 ML-DSA / 205 SLH-DSA (2024-08-13), SP 800-227, CSWP 39.
+- **Applies when:** the project uses public-key cryptography (key exchange, key wrap, signatures, TLS configuration in code), or stores encrypted or signed data that must stay protected beyond 2030.
+- **Look for:**
+  - No committed crypto inventory (CBOM, e.g. CycloneDX `cryptographic-asset`, or a table in `SECURITY.md`/design docs), or one that misses algorithms, keys or certificates found by the CRYPTO hunting grep.
+  - Harvest-now-decrypt-later exposure: RSA key wrap, ECDH/X25519 (`crypto_box`, ECIES) protecting archives, backups or records that must stay confidential beyond 2030, with no hybrid or ML-KEM path.
+  - Code or config pinning classical-only TLS groups (`groups`, Node `ecdhCurve`, Go `CurvePreferences`, OpenSSL `SSL_CTX_set1_groups_list`, nginx `ssl_ecdh_curve`). On Go ≥ 1.24 or OpenSSL ≥ 3.5 this disables the default hybrid `X25519MLKEM768`.
+  - Long-lived signing keys (code, firmware or update signing; documents valid past 2035) that are RSA/ECDSA only, with no ML-DSA, SLH-DSA or LMS/XMSS plan.
+  - Algorithm names hard-wired across many modules. Missing algorithm or key ids in stored formats are recorded under CRYPTO-21.
+- **Language hints:** Go `tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}` (drops `tls.X25519MLKEM768`) · Node `tls.createServer({ ecdhCurve: 'X25519:P-256' })` · OpenSSL `SSL_CTX_set1_groups_list(ctx, "X25519:P-256")` · Java JSSE `jdk.tls.namedGroups` · Python `ssl.SSLContext.set_ecdh_curve(` · liboqs / `oqs-provider`, Bouncy Castle `MLKEM`/`MLDSA`, Go `crypto/mlkem` (1.24+) as evidence of a migration path.
+- **Pass criteria:** an inventory exists and matches the code. Long-term confidentiality and long-lived signatures have a documented post-quantum migration path (hybrid key establishment allowed per SP 800-56C/800-227). Code does not disable PQ-hybrid groups that the runtime supports.
+- **Verify before reporting:**
+  - Today's classical algorithms at adequate sizes are **not** a vulnerability. Report missing readiness as `partial`/info unless data with a confidentiality horizon beyond 2030 is involved.
+  - Short-lived data (sessions, OTPs, caches) has no harvest-now-decrypt-later relevance.
+  - TLS terminated outside the repo: `not_verified` for the group configuration.
+  - Library-default groups (no pinning) pass; the runtime decides.
+- **Secure pattern:** keep a CBOM next to the code; one central crypto module with versioned formats (CRYPTO-21); leave TLS group defaults alone or list `X25519MLKEM768` first; for long-term archives wrap data keys with hybrid X25519+ML-KEM-768 (ML-KEM-768 is NIST's default); plan ML-DSA or SLH-DSA for signatures that must verify after 2035.
+- **Insufficient fixes / anti-patterns:**
+  - "Increase RSA to 4096": IR 8547 deprecates every RSA size.
+  - Home-made PQ or hybrid combiners instead of vetted libraries (CRYPTO-21).
+  - Pure-PQ replacement without hybrid fallback where interop or maturity is a concern.
+  - An inventory written once and never compared with the code.
+- **Rating hints:** usually **Low** or info. **Medium** when records with a long confidentiality horizon (health, identity, state secrets) are wrapped only with RSA/ECDH, or when code actively disables available hybrid groups. Likelihood is low today and grows towards 2030.
+- **Fix constraints (for remediation tasks):**
+  - Keep interop with peers that lack PQ support: hybrid groups negotiate down to classical ones.
+  - Larger keys and ciphertexts (ML-KEM-768 encapsulation 1088 B, ML-DSA-65 signatures 3309 B) need field, header and MTU checks.
+  - Regression: TLS handshake with a PQ-capable and a classical peer both succeed; data wrapped under the new scheme round-trips; legacy data still decrypts.
+
 ## Algorithm & parameter quick reference
 
 Verdicts (course statements unless marked `[added]`):
 
 | Primitive | Recommended | Acceptable (with conditions) | Insecure / avoid |
 |---|---|---|---|
-| Symmetric encryption | AES-GCM (128/256-bit key, 128-bit tag); ChaCha20-Poly1305 / XChaCha20-Poly1305 `[added]` | AES-CBC (random IV) or AES-CTR **plus** HMAC-SHA-256, Encrypt-then-MAC over header‖IV‖ct (Lab 7); CHACHA20 + MAC; SEED via BC; AES-SIV / AES-GCM-SIV for deterministic needs `[added]` | ECB (incl. Java bare `"AES"`); CBC/CTR/stream without MAC; DES; 3DES/DESede, Blowfish, RC2 `[added]`; RC4 |
+| Symmetric encryption | AES-GCM (128/256-bit key, 128-bit tag); ChaCha20-Poly1305 / XChaCha20-Poly1305 `[added]` | Legacy only `[added]`: AES-CBC (random IV) or AES-CTR **plus** HMAC-SHA-256, Encrypt-then-MAC over header‖IV‖ct (Lab 7; course: acceptable; A04:2025 and ASVS 5.0 11.3.2 now prefer AEAD, so new designs use AEAD); CHACHA20 + MAC; SEED via BC; AES-SIV / AES-GCM-SIV for deterministic needs `[added]` | ECB (incl. Java bare `"AES"`); CBC/CTR/stream without MAC; DES; 3DES/DESede, Blowfish, RC2 `[added]`; RC4 |
 | IV / nonce / tag | fresh CSPRNG value per encryption; GCM 12-B nonce `[added]` with 128-bit tag; ChaCha20 12-B nonce, counter 1; XChaCha20 24 B `[added]` | 16-B IV for AES-GCM (Lab 7/9, works in Java); unique counters that never restart | constant, zero or derived IV; Cipher reused after `doFinal`; tag under 96 bits `[added]`; random nonces with 8-B-nonce ciphers |
-| Public-key encryption | hybrid scheme: AEAD data + RSA-OAEP (≥ 2048) key wrap; X25519 `crypto_box_seal` `[added]` | RSA-OAEP with SHA-1/MGF1-SHA1 (Java `OAEPPadding` default) | RSA PKCS#1 v1.5 encryption, Java bare `"RSA"`, `NoPadding`, RSA over bulk data |
+| Public-key encryption | hybrid scheme: AEAD data + RSA-OAEP (≥ 2048) key wrap; X25519 `crypto_box_seal` `[added]`; for data that must stay confidential after 2030, a hybrid or ML-KEM (FIPS 203) path `[added]` | RSA-OAEP with SHA-1/MGF1-SHA1 (Java `OAEPPadding` default) | RSA PKCS#1 v1.5 encryption, Java bare `"RSA"`, `NoPadding`, RSA over bulk data |
 | Signatures | `SHA256withRSA`, `SHA512withRSA`, `SHA3-256withRSA`, `SHA256withECDSA` (P-256), Ed25519 `[added]` | RSA PKCS#1 v1.5 for signatures ("v1.5 is fine"), RSA-PSS | `SHA1withRSA`, MD5withRSA, RSA/DSA ≤ 1024 |
 | Hash | SHA-256, SHA-512, SHA3-256, SHA3-512 | SHA-384, BLAKE2/BLAKE3 `[added]` | MD5, SHA-1 (for security purposes) |
 | MAC | HMAC-SHA-256/512, HMAC-SHA3-256/512 | HMAC-SHA1 for legacy interop or TOTP `[added]`; Poly1305 inside AEAD | an unkeyed hash used as "MAC" (Exam Q2e); `H(key‖msg)` `[added]`; HMAC-MD5 |
 | Randomness | OS CSPRNG (`new SecureRandom()`, `secrets`, `crypto.randomBytes`, `crypto/rand`, `RandomNumberGenerator`, `RAND_bytes`, `randombytes_buf`) | `SecureRandom.getInstance("DRBG")` `[added]`; `SHA1PRNG` unseeded (course: "usually shouldn't") | `java.util.Random`, `Math.random`, `rand()`, Python `random`, Go `math/rand`, `System.Random`; time/PID seeds |
 | Key derivation | Argon2id, scrypt; HKDF for high-entropy input and key separation | PBKDF2-HMAC-SHA256 ≥ 600k iterations `[added]`, random salt ≥ 128 bits | raw password/string as key; a single SHA-256; `EVP_BytesToKey`; Node `createCipher`; zero-padding or truncating keys (Exam Q2e); one key for enc+MAC |
-| Key sizes | AES-256; RSA ≥ 3072 `[added]`; EC P-256 / X25519 / Ed25519 | AES-128/192; RSA-2048 (course default) | RSA/DSA/DH ≤ 1024 (GPG example, L06 s.24); DES-56; EC < 224 bits |
-| TLS | TLS 1.3; TLS 1.2 with ECDHE + AEAD (`TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `…_AES_256_GCM_SHA384`); full chain + hostname validation | JSSE default list incl. `TLS_RSA_WITH_AES_*_CBC_SHA256` (shown as default; no forward secrecy `[added]`) | SSL 2/3, TLS 1.0/1.1; NULL/EXPORT/anon/RC4/DES/3DES/MD5 suites; disabled certificate or hostname checks |
+| Key sizes | AES-256; RSA ≥ 3072 `[added]` (ASVS 5.0 L2); EC P-256 / X25519 / Ed25519 | AES-128/192; RSA-2048 (course default). `[added]` All RSA/ECC sizes: deprecated after 2030, disallowed after 2035 (NIST IR 8547 final); plan ML-KEM/ML-DSA migration (CRYPTO-22), not a finding today | RSA/DSA/DH ≤ 1024 (GPG example, L06 s.24); DES-56; EC < 224 bits |
+| TLS | TLS 1.3 (hybrid `X25519MLKEM768` where the runtime offers it `[added]`); TLS 1.2 with ECDHE + AEAD (`TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `…_AES_256_GCM_SHA384`); full chain + hostname validation | JSSE default list incl. `TLS_RSA_WITH_AES_*_CBC_SHA256` (course: shown as default; `[added]` no forward secrecy and CBC, which A04:2025 says to drop: do not pin these explicitly) | SSL 2/3, TLS 1.0/1.1; NULL/EXPORT/anon/RC4/DES/3DES/MD5 suites; disabled certificate or hostname checks |
 | Key storage | KMS/HSM/OS keystore; envelope encryption `[added]` | file outside repo, readable only by the service user (Lab 9; L04 App s.10) | key in source, binary, repo or DB next to the data; logged keys |
 
 API strings to grep (OK → BAD):
@@ -1097,7 +1143,7 @@ API strings to grep (OK → BAD):
 
 ## Course lessons & pitfalls (quick reference)
 - **Implicit defaults:** `Cipher.getInstance("AES")` = `AES/ECB/PKCS5Padding` and `"RSA"` = `RSA/ECB/PKCS1Padding`. Always spell out `Alg/Mode/Padding` and pass IV/parameters explicitly (L07 s.17, s.27, s.61).
-- **ECB:** "ECB Mode is Evil"; use at least CBC with a random IV, better GCM (L07 s.25, s.59-61). `RSA/ECB/OAEPPadding` is fine, because "ECB" is meaningless for RSA.
+- **ECB:** "ECB Mode is Evil"; use at least CBC with a random IV, better GCM (L07 s.25, s.59-61). `[added]` Today GCM or another AEAD is the default; CBC+HMAC only for legacy formats (A04:2025). `RSA/ECB/OAEPPadding` is fine, because "ECB" is meaningless for RSA.
 - **Integrity:** never encrypt without it.
   - Use GCM (128-bit tag, header as AAD via `updateAAD` before the data) or Encrypt-then-MAC over header + ciphertext.
   - Even the course's AESTest/HybridTest are labelled insecure for lacking it (L07 s.56, s.65; Lab 7 §3).
@@ -1136,6 +1182,7 @@ API strings to grep (OK → BAD):
   - Application-level encryption at rest and hashing of non-password verifiers.
   - TLS in application code: certificate and hostname validation, protocol and cipher configuration, mTLS, cleartext channels opened by code.
   - Home-made and deprecated crypto.
+  - Cryptographic inventory and post-quantum migration readiness (CRYPTO-22) `[added]`.
 - **AUTHN:**
   - It owns password hashing for login credentials: algorithm, salt, work factor, pepper, plaintext or reversibly encrypted passwords.
   - CRYPTO only covers a password turned into an *encryption or MAC key* (CRYPTO-13) and non-password verifier storage (CRYPTO-19).

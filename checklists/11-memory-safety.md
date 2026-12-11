@@ -1,10 +1,10 @@
 ---
 id: MEM
 title: Memory Safety (Buffer Overflows and Native Code)
-version: 1.0
+version: 1.1
 applies_when: The project contains C, C++, Objective-C or assembly code, unsafe Rust, or native interop (cgo, JNI, P/Invoke, Python ctypes/cffi/C extensions, Node native addons, other FFI); na for purely memory-safe code without native components of its own.
 course_refs: L01/s25; L02/s13; L03 K1, K2, K6, K* (L03/s9, s10, s16-17, s19); L05/s4-s23, s32; Lab 2 (unbounded reads, least privilege); Lab 6 (secretfunction, secretfile, heartbeat, login); Exam Q2a-b
-standards: CWE-119; CWE-787; CWE-125; CWE-120; CWE-134; CWE-190; CWE-416; CWE-676; OWASP ASVS 4.0 V5.4, V14.1.2; SEI CERT C; CWE Top 25
+standards: CWE-119; CWE-787; CWE-125; CWE-120; CWE-134; CWE-190; CWE-369; CWE-416; CWE-676; CWE-843; OWASP ASVS 5.0 V1.4 (4.0 V5.4; 4.0 V14.1.2 has no 5.0 equivalent); OpenSSF Compiler Options Hardening Guide; CISA/NSA Memory Safe Languages (2025); SEI CERT C; CWE Top 25 2025
 ---
 
 # Memory Safety (Buffer Overflows and Native Code)
@@ -73,7 +73,7 @@ is for the remediation and regression tests.
 
 ### MEM-01 — Bounds check before every buffer write (stack and heap write overflow)
 
-- **Classification:** Kingdom K1 Input Validation and Representation [L05/s4] · STRIDE T, E, D · CWE-787, CWE-121, CWE-122, CWE-120 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*. It is a *flaw* if an input channel has no length limit in its design at all.
+- **Classification:** Kingdom K1 Input Validation and Representation [L05/s4] · STRIDE T, E, D · CWE-787, CWE-121, CWE-122, CWE-120 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*. It is a *flaw* if an input channel has no length limit in its design at all.
 - **Tier:** P1 — out-of-bounds write, Top 25 #5
 - **Course:**
   - The `strcpy(shortBuf, longBuf)` example [L05/s11] is a bug but not a vulnerability, because the data is fixed [L05/s13].
@@ -123,7 +123,7 @@ is for the remediation and regression tests.
 
 ### MEM-02 — Untrusted length fields and read overflows (Heartbleed)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I (D) · CWE-125, CWE-126, CWE-130, CWE-805 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I (D) · CWE-125, CWE-126, CWE-130, CWE-805 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P1 — read overflow, Top 25 #8
 - **Course:** Lab 6 §5 heartbeat server:
   - The server reads `unsigned short payloadLength = 256 * request[0] + request[1];` from the client and calls `send(csd, request, PAYLOAD_LENGTH_SIZE + payloadLength, 0)` without comparing it to the bytes actually received. This discloses adjacent heap memory; in the lab, that was earlier requests' session IDs, credentials and card data.
@@ -160,7 +160,7 @@ is for the remediation and regression tests.
 
 ### MEM-03 — Format string controlled by input
 
-- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK category "Format String") · STRIDE I, T, D · CWE-134 · OWASP ASVS 4.0 V5.4.2 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK category "Format String") · STRIDE I, T, D · CWE-134 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.2) · typically a *bug*
 - **Tier:** P1 — format string, grep-able, high impact
 - **Course:** Lab 6 §6 login:
   - The vulnerable call is `printf(username)`. "The only mistake done by the programmer is that `printf(username)` is used instead of `printf("%s", username)`."
@@ -190,7 +190,7 @@ is for the remediation and regression tests.
 
 ### MEM-04 — Dangerous functions banned or replaced
 
-- **Classification:** Kingdom K2 API Abuse [L05/s21; L03/s10] · STRIDE T, E, D · CWE-242, CWE-676, CWE-120 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K2 API Abuse [L05/s21; L03/s10] · STRIDE T, E, D · CWE-242, CWE-676, CWE-120 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P1 — banned functions grep-able; CWE-120 new
 - **Course:**
   - "Some functions or methods simply can't be used in a secure fashion and should therefore not be used at all (e.g., gets in C)" [L03/s10].
@@ -228,7 +228,7 @@ is for the remediation and regression tests.
 
 ### MEM-05 — Adjacent-variable and data-only overwrites of security-relevant state
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-787, CWE-121, CWE-122 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-787, CWE-121, CWE-122 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P2 — data-only overwrites need layout reasoning
 - **Course:**
   - Lab 6 §4 (secretfile): overflowing `message[]` reaches the adjacent `char *file` pointer, so the server opens a different file. No code injection or control-flow hijack is needed.
@@ -254,7 +254,7 @@ is for the remediation and regression tests.
 
 ### MEM-06 — Off-by-one errors and NUL termination
 
-- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "String Termination Error") · STRIDE T, I, D · CWE-193, CWE-170 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "String Termination Error") · STRIDE T, I, D · CWE-193, CWE-170 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P2 — off-by-one needs careful arithmetic review
 - **Course:**
   - Lab 6 §3, taught implicitly: entering exactly 12 characters into `char buff[12]` with `strcpy` still overflows by one. The appended `0x00` overwrites the first byte of the saved `rbp`, which later crashes the caller.
@@ -277,7 +277,7 @@ is for the remediation and regression tests.
 
 ### MEM-07 — Integer overflow, truncation and signedness in size calculations `[added]`
 
-- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Integer Overflow") · STRIDE T, E, D · CWE-190, CWE-191, CWE-195, CWE-197, CWE-680, CWE-789 · OWASP ASVS 4.0 V5.4.3 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Integer Overflow") · STRIDE T, E, D · CWE-190, CWE-191, CWE-195, CWE-197, CWE-680, CWE-789 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.3) · typically a *bug*
 - **Tier:** P2 — integer overflow, now on the cusp (#30)
 - **Course:** not taught (the course material explicitly excludes integer overflow, underflow, truncation and signedness). It is included because it is the most common way to defeat a bounds check that looks correct, and the course rule "check before every memcpy" [L05/s17] depends on the check itself being correct. Mention this provenance in findings.
 - **Applies when:** native code computes allocation sizes, offsets or lengths from input.
@@ -288,8 +288,9 @@ is for the remediation and regression tests.
   - Subtraction underflow: `len - HDR_LEN` without `len >= HDR_LEN`; `remaining = total - used` where `used` can exceed `total`.
   - Checks that overflow themselves: `if (pos + count > cap)` where `pos + count` wraps; `if (p + len > end)` (pointer overflow is UB and the compiler may delete the check); `if (a + b < a)` on signed ints (UB).
   - `alloca(n)` or a VLA `char buf[n]` with an input-controlled `n` (stack exhaustion, stack clash).
+  - Division or modulo by an input-derived value without a zero check (`total / count`, `len % blocks`; CWE-369, A10:2025): `SIGFPE` kills the process. `INT_MIN / -1` overflows as well `[added]`.
 - **Language hints:** C/C++ `__builtin_mul_overflow`/`__builtin_add_overflow`, C23 `ckd_add/ckd_mul`, `calloc`, `reallocarray` · Rust: release builds wrap silently and `as` truncates; use `checked_*`, `try_from` (critical in `unsafe` size math) · Go: wraps silently, `int32(len)` truncates before `make`; bounds checks turn this into a panic (DoS), not corruption · C#: `checked { }` · JNI: `jsize` is a 32-bit signed int, while native code uses `size_t`.
-- **Pass criteria:** size arithmetic on untrusted values uses checked operations, or ranges validated beforehand (upper bound well below the type's maximum, lower bound ≥ 0). This happens before both allocation and copy. Lengths are unsigned `size_t`, and narrowing conversions are checked explicitly.
+- **Pass criteria:** size arithmetic on untrusted values uses checked operations, or ranges validated beforehand (upper bound well below the type's maximum, lower bound ≥ 0). This happens before both allocation and copy. Lengths are unsigned `size_t`, and narrowing conversions are checked explicitly. Divisors from input are checked for zero (and for `-1` with a signed minimum dividend) `[added]`.
 - **Verify before reporting:**
   - Does the protocol field width bound the value? A 16-bit length cannot overflow 32-bit arithmetic.
   - Look for earlier validation.
@@ -301,7 +302,7 @@ is for the remediation and regression tests.
 
 ### MEM-08 — Use-after-free, double free and dangling pointers `[added]`
 
-- **Classification:** Kingdom K6 Code Quality (`[added]` mapping: original 7PK "Use After Free", "Double Free") · STRIDE T, E, D · CWE-416, CWE-415, CWE-825, CWE-562, CWE-590 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K6 Code Quality (`[added]` mapping: original 7PK "Use After Free", "Double Free") · STRIDE T, E, D · CWE-416, CWE-415, CWE-825, CWE-562, CWE-590 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P2 — KEV #2, but needs lifetime tracing
 - **Course:** not taught (the course material explicitly excludes use-after-free and double free). The course anchor is K6 "carelessness: allocating resources without thinking about their release" [L03/s16].
 - **Applies when:** native code manages memory or object lifetimes by hand (C, C++ raw pointers, Obj-C MRC/CF, `unsafe` Rust, reference counting in C extensions).
@@ -324,7 +325,7 @@ is for the remediation and regression tests.
 
 ### MEM-09 — Uninitialized memory: use and disclosure
 
-- **Classification:** Kingdom K6 Code Quality [L03/s17 notes] · STRIDE I, T, D · CWE-457, CWE-908, CWE-909, CWE-200 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Classification:** Kingdom K6 Code Quality [L03/s17 notes] · STRIDE I, T, D · CWE-457, CWE-908, CWE-909, CWE-200 · OWASP ASVS 5.0 V1.4 (4.0 V5.4.1) · typically a *bug*
 - **Tier:** P2 — uninitialised use needs path analysis
 - **Course:**
   - Using a variable before initialization "may result in unpredictable behavior, which may have security consequences". Compilers often warn, "but warnings are easily ignored (which you **never should do**, warnings nearly always make sense!)" [L03/s17 notes].
@@ -420,7 +421,7 @@ is for the remediation and regression tests.
 
 ### MEM-13 — Native interop and `unsafe` boundaries
 
-- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Unsafe JNI") · STRIDE T, E, I, D · CWE-111, CWE-119, CWE-695 · OWASP ASVS 4.0 V5.4 · a *bug*, or a *flaw* when the design passes untrusted data into native code with no validation layer at all
+- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Unsafe JNI") · STRIDE T, E, I, D · CWE-111, CWE-119, CWE-695 · OWASP ASVS 5.0 V1.4 (4.0 V5.4) · a *bug*, or a *flaw* when the design passes untrusted data into native code with no validation layer at all
 - **Tier:** P2 — FFI/unsafe boundaries need careful review
 - **Course:** Java/.NET bounds checks prevent overflows in application code, "but the underlying VM, usually written in C/C++, can itself contain exploitable overflows" ("this has happened") [L05/s10 + notes], so keep runtimes and native libraries patched. `[added]`: JNI and other native code inside managed applications bring the C risks back.
 - **Applies when:** a managed or memory-safe language calls native code, or Rust/Go/C# contains `unsafe` code.
@@ -457,7 +458,7 @@ is for the remediation and regression tests.
 
 ### MEM-14 — Compiler, linker and OS hardening enabled (defense in depth)
 
-- **Classification:** Kingdom K* Environment · STRIDE E, T · CWE-693 (`[added]` mapping) · OWASP ASVS 4.0 V14.1.2 · a configuration weakness, not a vulnerability by itself. Usually a *flaw* in the build design, or a *bug* if one target misses flags that the others set.
+- **Classification:** Kingdom K* Environment · STRIDE E, T · CWE-693 (`[added]` mapping) · OWASP ASVS 4.0 V14.1.2 (no ASVS 5.0 equivalent; OpenSSF Compiler Options Hardening Guide `[added]`) · a configuration weakness, not a vulnerability by itself. Usually a *flaw* in the build design, or a *bug* if one target misses flags that the others set.
 - **Tier:** P3 — hardening flags, defence in depth
 - **Course:**
   - Security control "Turn on compiler and OS security features (stack canaries, ASLR)" [L02/s13].
@@ -476,7 +477,7 @@ is for the remediation and regression tests.
   - MSVC without `/GS`, `/DYNAMICBASE`, `/NXCOMPAT`, `/guard:cf`; Xcode projects with the stack protector or PIE turned off `[added]`.
   - Targets without these features (microcontrollers, some embedded/IoT, legacy mobile) [L05/s20 reason 5]. Note this: correct code is then the only protection.
 - **Language hints:** GCC/Clang flags in the hardening table · CMake `CMAKE_POSITION_INDEPENDENT_CODE ON`, `check_pie_supported()`, `target_compile_options` · Meson `b_pie=true`, `b_staticpic` · autotools `--enable-hardening`-style options · Rust: PIE/NX/RELRO are on by default for mainstream targets; `overflow-checks = true` in `[profile.release]` is optional hardening `[added]` · Go `-buildmode=pie` `[added]`, cgo takes `CGO_CFLAGS`/`CGO_LDFLAGS` · Python/Node extensions inherit the interpreter's flags, so check `extra_compile_args` in `setup.py` and `cflags` in `binding.gyp` for flags that disable protection.
-- **Pass criteria:** release builds enable a stack protector (strong or all), `_FORTIFY_SOURCE=2` or `=3` together with optimization, PIE, NX (no executable stack) and full RELRO, and treat format-security warnings as errors. Nothing in the repository disables them. The protections come from the repository's build files, not from undocumented machine defaults.
+- **Pass criteria:** release builds enable a stack protector (strong or all), `_FORTIFY_SOURCE=2` or `=3` together with optimization, PIE, NX (no executable stack) and full RELRO, and treat format-security warnings as errors. Nothing in the repository disables them. The protections come from the repository's build files, not from undocumented machine defaults. ASVS 5.0 dropped the 4.0 requirement V14.1.2; use the OpenSSF Compiler Options Hardening Guide for C and C++ as the current reference set of flags `[added]`.
 - **Verify before reporting:** if the flags are missing but the documented toolchain or distribution enables them by default (Ubuntu gcc, for example), mark `partial` with evidence instead of `fail`. Check that the repository actually controls the release build.
 - **Secure pattern:** add the flags centrally (`CFLAGS += …`, CMake `target_compile_options`/`target_link_options`, a hardening preset) and keep them in all release targets.
 - **Insufficient fixes / anti-patterns:**
@@ -530,13 +531,34 @@ is for the remediation and regression tests.
   - No static analysis in CI: clang-tidy, the Clang static analyzer/`scan-build`, cppcheck, CodeQL, Coverity, Flawfinder `[added]`.
   - No fuzz targets for parsers of untrusted input: libFuzzer `LLVMFuzzerTestOneInput`, AFL++, `cargo fuzz`, `go test -fuzz`, OSS-Fuzz project files `[added]`.
   - No ASan/UBSan job in CI, and no boundary or oversized-input cases in the tests.
+  - New parsers of untrusted input written in C/C++ without sandboxing (MEM-15) and no memory-safety roadmap. CISA/NSA ("Memory Safe Languages", 2025) recommend memory-safe languages for new code and a published migration plan for existing code `[added]`.
 - **Language hints:** CMake presets/CI YAML (`.github/workflows`, `.gitlab-ci.yml`, `Jenkinsfile`) · Rust `cargo clippy`, `cargo miri test` for `unsafe` code `[added]` · Go `go vet`, native fuzzing `[added]`.
-- **Pass criteria:** warnings are on and at least the security-relevant ones fail the build (`-Werror=format-security`). At least one static analyzer runs regularly. Each untrusted-input parser has fuzz or sanitizer-enabled tests.
+- **Pass criteria:** warnings are on and at least the security-relevant ones fail the build (`-Werror=format-security`). At least one static analyzer runs regularly. Each untrusted-input parser has fuzz or sanitizer-enabled tests. New untrusted-input components use a memory-safe language or are sandboxed, or the repository documents a memory-safety roadmap `[added]`.
 - **Verify before reporting:** the tooling may live in external CI or OSS-Fuzz configuration. Search the whole repository before reporting it as missing.
 - **Secure pattern:** add `-Werror=format-security` (and more over time); add a sanitizer CI job (`-fsanitize=address,undefined`); add one fuzz harness per parser.
 - **Insufficient fixes / anti-patterns:** running tools but ignoring their results; suppressing warnings to get a clean build; shipping sanitizer builds to production (ASan is a testing tool, not hardening `[added]`).
 - **Rating hints:** info/low as a process gap. Medium if the code base has many unsafe patterns (MEM-01 to MEM-08) and no tooling at all.
 - **Fix constraints (for remediation tasks):** introduce `-Werror` in stages (new warnings first, or per target) so the build does not break all at once. Use sanitizers only in test builds.
+
+### MEM-17 — Type confusion and unchecked casts in native and unsafe code `[added]`
+
+- **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping) · STRIDE T, E, D · CWE-843, CWE-704, CWE-588 · OWASP ASVS 5.0 V1.4 (1.4.1) · typically a *bug*
+- **Tier:** P2 — high-impact memory corruption that needs type and data-flow tracing
+- **Course:** `[added]`, not taught. It extends the course rule that the peer's data must not be trusted [L05/s14 notes] from lengths to types: a record tag from input that decides how memory is interpreted is as dangerous as a length field from input. Mention this provenance in findings.
+- **Applies when:** native or `unsafe` code interprets raw bytes as structs, uses tagged unions or `void*` payloads, or downcasts in class hierarchies based on data from input.
+- **Look for:**
+  - C++ `static_cast<Derived*>(base)` or C-style downcasts where an input-derived type field or record tag selects the dynamic type; `reinterpret_cast` between unrelated structs.
+  - Tagged unions or `void*` payloads read according to an attacker-controlled tag without validating the tag and the payload size; tag and payload not updated together.
+  - Raw buffers cast to structs (`(struct hdr *)buf`, `*(uint32_t *)(p + off)`) without size and alignment checks (the size half is MEM-02).
+  - Type-ID → handler or vtable tables indexed by an input value without a bounds check, typical in native deserialisers and protocol dispatchers.
+  - Foreign bytes reinterpreted in other languages: Rust `mem::transmute`, `ptr::read`, `&*(ptr as *const T)`; Go `unsafe.Pointer` casts; C# `Unsafe.As`, `MemoryMarshal.Cast`, `Marshal.PtrToStructure`; Python `ctypes.cast`/`from_buffer` on parsed data.
+- **Language hints:** C `union` + `enum` tag; `memcpy` into a local struct instead of a pointer cast · C++ `dynamic_cast` with a null check, `std::variant` + `std::visit`, UBSan `-fsanitize=vptr` in tests · Rust enums, `zerocopy`/`bytemuck` checked casts instead of `transmute` · Go `encoding/binary` instead of `unsafe` · C# `MemoryMarshal.TryRead` after a length check.
+- **Pass criteria:** downcasts are checked (`dynamic_cast` + null check, `std::variant`, Rust enums) or the tag and size are validated before the cast. Untrusted bytes are parsed field by field or with checked cast libraries, never reinterpreted in place. Tag and payload change together.
+- **Verify before reporting:** is the type tag really input-derived, or set only by trusted code? Does a schema or parser layer validate it first? Are the types layout-compatible (a `#[repr(C)]` plain-data struct for which every bit pattern is valid)?
+- **Secure pattern:** check `tag < N` and `len >= sizeof(T)`, copy into an aligned local struct (`memcpy(&hdr, buf, sizeof hdr)`), then dispatch through a `switch` with a rejecting `default`. In C++ use `std::variant`; in Rust use `zerocopy::FromBytes`/`bytemuck::try_from_bytes` or manual parsing.
+- **Insufficient fixes / anti-patterns:** checking the tag after the cast; `assert` on the type (compiled out in release builds); enabling RTTI without actually using `dynamic_cast`.
+- **Rating hints:** attacker-chosen type confusion in a network-reachable parser → high/critical (arbitrary read/write, vtable hijack). Local or trusted input only → low/medium.
+- **Fix constraints (for remediation tasks):** keep wire formats and the ABI. Regression tests with every valid tag, an out-of-range tag and truncated payloads, in an ASan/UBSan test build.
 
 ## Dangerous function quick reference
 

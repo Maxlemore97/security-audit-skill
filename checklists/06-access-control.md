@@ -1,10 +1,10 @@
 ---
 id: AUTHZ
 title: Access Control (Authorization)
-version: 1.0
+version: 1.1
 applies_when: Any code that serves more than one user, role or tenant, e.g. web apps, REST/GraphQL/RPC APIs, admin consoles or multi-user daemons. Mark the module na only for single-user tools with no authorization boundary.
 course_refs: L01 s.24 notes; L02 s.9, s.14; L03 K2 s.11, K3 s.12, K7 s.18; L04 P3 s.3-15, s.44-45 notes, App s.14, s.21-22; L06 S06-6, S06-12, S06-15..21, S06-27/28; L08 Marketplace v01/v04/v05; L09 s.12, s.17, s.30, s.35-37; L10 STRIDE E (slides 31-33); Lab 1 (1.2); Lab 5 (5.1-5.3); Lab 8 Ch4/Ch6; Lab 9 Task 1.1, Task 4; Exam Q3, Q4b, Q4d, Q4f
-standards: OWASP A01:2021; OWASP API1:2023 BOLA, API3:2023 BOPLA, API5:2023 BFLA; OWASP ASVS 4.0 V4; CWE-284, CWE-285, CWE-639, CWE-862, CWE-863, CWE-915, CWE-602, CWE-350, CWE-250
+standards: OWASP A01:2025 Broken Access Control (A01:2021), A10:2025 Mishandling of Exceptional Conditions; OWASP API1:2023 BOLA, API3:2023 BOPLA, API5:2023 BFLA, API9:2023 Improper Inventory Management; OWASP ASVS 5.0 V8 (Authorization), V10.3 (OAuth resource server), V15.3 (mass assignment); CWE-284, CWE-285, CWE-639, CWE-862, CWE-863, CWE-915, CWE-602, CWE-350, CWE-250
 ---
 
 # Access Control (Authorization)
@@ -26,7 +26,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-01 — Object-level authorization on every object identifier (IDOR/BOLA)
 
-- **Classification:** Kingdom K3 Security Features (incomplete access control) and K7 Encapsulation ("one user ... cannot access the data of another") · STRIDE I, T, E · CWE-639, CWE-284, CWE-863 · OWASP A01:2021, API1:2023 · typically a *bug*; a *flaw* if there is no ownership model at all.
+- **Classification:** Kingdom K3 Security Features (incomplete access control) and K7 Encapsulation ("one user ... cannot access the data of another") · STRIDE I, T, E · CWE-639, CWE-284, CWE-863 · OWASP A01:2025 (A01:2021), API1:2023 · typically a *bug*; a *flaw* if there is no ownership model at all.
 - **Tier:** P1 — IDOR/BOLA; API1, CWE #24
 - **Course:** Definition, testing and fix in L04 P3 s.8–15. The fix is to check authorization *"with every single request for the function AND the objects in the parameters"*: a seller may use "change price" **and** must own the product. Other course cases:
   - Flask `/invoice/<id>` with a parameterized query but no ownership check [P3 s.44 notes].
@@ -81,7 +81,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-02 — Function-level authorization on every privileged route and method
 
-- **Classification:** Kingdom K3 Security Features · STRIDE E · CWE-862, CWE-285 · OWASP A01:2021, API5:2023 · *bug*, or a *flaw* when there is no central mechanism.
+- **Classification:** Kingdom K3 Security Features · STRIDE E · CWE-862, CWE-285 · OWASP A01:2025 (A01:2021), API5:2023 · *bug*, or a *flaw* when there is no central mechanism.
 - **Tier:** P1 — missing authorization; CWE-862 #4
 - **Course:**
   - Broken function-level access control means calling `/admin/vieworders`, `/admin/showtransactions` or POST "create merchant" without the right role. It applies to **all request types** [L04 P3 s.3–7].
@@ -129,7 +129,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-03 — Deny by default for unmatched routes and new endpoints
 
-- **Classification:** Kingdom K3 · STRIDE E · CWE-862, CWE-276 · OWASP A01:2021 · typically a *flaw* (insecure default configuration).
+- **Classification:** Kingdom K3 · STRIDE E · CWE-862, CWE-276 · OWASP A01:2025 (A01:2021) · typically a *flaw* (insecure default configuration).
 - **Tier:** P1 — no deny-by-default, config grep
 - **Course:**
   - `.anyRequest().denyAll()`: *"All requests that didn't match so far are denied (secure default behavior, in case something was forgotten above)"* [L08 v04; L09 s.35–37].
@@ -164,7 +164,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-04 — Server-side enforcement, not hidden UI elements or client-side checks
 
-- **Classification:** Kingdom K3 / K7 · STRIDE E · CWE-602, CWE-862 · OWASP A01:2021 · *bug* (or a *flaw* if the design relies on the UI).
+- **Classification:** Kingdom K3 / K7 · STRIDE E · CWE-602, CWE-862 · OWASP A01:2025 (A01:2021) · *bug* (or a *flaw* if the design relies on the UI).
 - **Tier:** P1 — UI-only enforcement; ASVS 8.3.1 L1
 - **Course:**
   - Exam-style question: *"We have prevented that users with role MARKETING are getting the buttons — but maybe they can still delete a purchase by manually submitting the corresponding request?"* → **"Yes, of course"**, via `POST /admin/deletepurchase/1` [L08 v04].
@@ -191,7 +191,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-05 — Rule order, pattern specificity and HTTP-method matching
 
-- **Classification:** Kingdom K2 API Abuse (wrong assumptions about framework matcher semantics) / K3 · STRIDE E · CWE-863, CWE-284 · OWASP A01:2021 · *bug*.
+- **Classification:** Kingdom K2 API Abuse (wrong assumptions about framework matcher semantics) / K3 · STRIDE E · CWE-863, CWE-284 · OWASP A01:2025 (A01:2021) · *bug*.
 - **Tier:** P2 — matcher semantics need framework knowledge
 - **Course:**
   - Spring rules are evaluated **top to bottom and the first match wins**. *"The order is critical ... otherwise access to /admin/deletepurchase/1 would still be possible with role MARKETING"* [L08 v04]. Lab 9: *"Be careful to insert this rule at the right position"*.
@@ -213,6 +213,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
   - Laravel `$this->middleware('auth')->except([...])`.
   - ASP.NET `[AllowAnonymous]` on an action overriding the controller's `[Authorize]`.
   - Django `re_path(r'^admin')` order versus a broader earlier pattern.
+  - `[added]` The app honours `X-Original-URL`/`X-Rewrite-URL` (e.g. legacy IIS/Symfony request handling) while the proxy authorizes on the request line; Tomcat `..;/` path parameters that the proxy and the app normalise differently; Spring trailing-slash or suffix-pattern matching (`/admin` vs `/admin/` vs `/admin.json`) on older versions.
 - **Language hints:**
   - Spring: `requestMatchers`/legacy `antMatchers`/`mvcMatchers`. `anyRequest()` must be last. Check the framework version for historic `antMatchers` vs MVC matching differences `[added]`.
   - Jakarta: precedence is exact > longest path-prefix > extension (`*.jsp`). Constraints on the identical pattern combine. `[added]` `<http-method-omission>`, `<deny-uncovered-http-methods/>`.
@@ -231,7 +232,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-06 — Collection, search, export and aggregate queries scoped to the principal
 
-- **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-639, CWE-285 · OWASP A01:2021, API1:2023 · *bug*.
+- **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-639, CWE-285 · OWASP A01:2025 (A01:2021), API1:2023 · *bug*.
 - **Tier:** P1 — unscoped list/export queries, common
 - **Course:**
   - This is object-level access control applied to many objects at once [L04 P3 s.8–15].
@@ -261,7 +262,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-07 — Mass assignment and over-posting of server-controlled fields
 
-- **Classification:** Kingdom K1 Input Validation and Representation (unrestricted binding) / K3 · STRIDE T, E · CWE-915, CWE-472 · OWASP API3:2023 (BOPLA), A01:2021 / A04:2021 · *bug* (a *flaw* if entities are the API contract by design).
+- **Classification:** Kingdom K1 Input Validation and Representation (unrestricted binding) / K3 · STRIDE T, E · CWE-915, CWE-472 · OWASP API3:2023 (BOPLA), A01:2025 (A01:2021) / A06:2025 (A04:2021) · *bug* (a *flaw* if entities are the API contract by design).
 - **Tier:** P1 — mass assignment grep-able; API3
 - **Course:**
   - Lab 1.2 SCHOGGI mass assignment: an extra role or admin field in the profile update made `alice` an admin. The fix is to *"only process data the current user is allowed to change"*.
@@ -277,6 +278,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
   - Writable fields such as `id`, `owner`/`username`/`userId`, `role`, `isAdmin`, `permissions`, `tenantId`, `price`/`total`/`discount`, `status`/`approved`, `balance`, `emailVerified`, `createdBy`.
   - Upsert semantics (`save()` with a client-supplied ID → update of a foreign row).
   - Hidden form fields carrying price or owner [L03 s.18].
+  - `[added, ASVS 5.0 15.3.3]` One allow-list shared by all actions although fields differ per action (create may set `email`, update may not); GraphQL input types and nested writes (`connect`, `upsert`, `accepts_nested_attributes_for`) that reach server-controlled fields of related objects. Read-side field exposure (ASVS 8.2.3) is DATA-06.
 - **Language hints:**
   - Spring: `@RequestBody Entity` / `@ModelAttribute Entity` → `repo.save()`. Fix with an input DTO, `@JsonProperty(access = READ_ONLY)`, `@InitBinder binder.setAllowedFields(...)`. `[added]` `@JsonIgnore` does not protect `@ModelAttribute` form binding.
   - Django: `ModelForm`/DRF `ModelSerializer` with `fields='__all__'` or `exclude`; `read_only_fields`; `Model.objects.create(**request.data)`.
@@ -287,7 +289,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
   - Rails: `params.permit!`, `permit(:role)`. Use `params.require(:user).permit(:name)`.
   - Laravel: `$guarded = []`, `Model::unguard()`, `create($request->all())`, `forceFill`. Use `$fillable`, `$request->validated()`.
   - Go: `json.Decode(&dbModel)` then `db.Save(&dbModel)`, GORM `Updates(map)` from the request.
-- **Pass criteria:** each write endpoint binds an explicit allow-list (DTO or permitted fields). Server-controlled fields (id, owner, role, tenant, price, status) are set by the server from the principal or the DB, never from input.
+- **Pass criteria:** each write endpoint binds an explicit allow-list (DTO or permitted fields) per controller action, including GraphQL inputs and nested writes `[added]`. Server-controlled fields (id, owner, role, tenant, price, status) are set by the server from the principal or the DB, never from input.
 - **Verify before reporting:**
   - Does the server overwrite the field after binding? Course: `product.setUsername(currentUser)` is safe for `username`, but `productID` stayed bindable.
   - Is the field actually persisted or used?
@@ -306,7 +308,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-08 — Identity, role and acting user taken from a trusted server-side source
 
-- **Classification:** Kingdom K7 Encapsulation (hidden form fields) / K2 wrong security assumptions · STRIDE S, E · CWE-639, CWE-642, CWE-472, CWE-807 · OWASP A01:2021 · typically a *flaw*.
+- **Classification:** Kingdom K7 Encapsulation (hidden form fields) / K2 wrong security assumptions · STRIDE S, E · CWE-639, CWE-642, CWE-472, CWE-807 · OWASP A01:2025 (A01:2021) · typically a *flaw*.
 - **Tier:** P1 — acting user from request params
 - **Course:**
   - *"Don't use hidden fields in web forms to store important session information (such as the authorization of the user)"*; *"session state information should only be maintained on the server"* [L03 s.18].
@@ -340,7 +342,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-09 — Alternate entry paths reach the same protected operation
 
-- **Classification:** Kingdom K3 (inconsistent access control) · STRIDE E · CWE-288, CWE-424, CWE-862 · OWASP A01:2021 · *bug*, or a *flaw* when modules share services without a shared policy.
+- **Classification:** Kingdom K3 (inconsistent access control) · STRIDE E · CWE-288, CWE-424, CWE-862 · OWASP A01:2025 (A01:2021) · *bug*, or a *flaw* when modules share services without a shared policy.
 - **Tier:** P2 — needs complete entry-point inventory
 - **Course:**
   - Lab 9 Task 2.1: validation added in the wrapper `/public/login-check`, but Spring's own `POST /public/login` stayed reachable. The lesson is *"importance of understanding the underlying framework"*. A control must be enforced on every path that reaches the operation.
@@ -357,13 +359,14 @@ The course defines broken access control as *"all vulnerabilities that allow an 
   - Uploaded files served directly from a public static directory (`/uploads/<name>`) while the controller download checks ownership.
   - `forward:`/`RequestDispatcher.forward` to a protected path combined with `dispatcherTypeMatchers(FORWARD, ERROR).permitAll()` `[added]`.
   - Framework auto-endpoints (Spring Data REST repositories, Django admin, Rails scaffold routes, `resources :x` exposing `destroy`).
+  - `[added, API9:2023]` Routes missing from the documented API: diff the OpenAPI/GraphQL schema against the router and look for undocumented, deprecated or beta routes that are still live and skip the current checks.
 - **Language hints:**
   - Spring: `spring-boot-starter-data-rest` auto-exports repositories (`@RepositoryRestResource(exported=false)`) `[added]`. `"forward:/..."` returns.
   - Rails: `resources :users` (all 7 actions) vs `only:`.
   - Laravel: `Route::resource` vs `->only()`.
   - Express: `express.static('uploads')`.
   - Next.js `[added]`: Server Actions and route handlers in `app/api` need their own checks; `middleware.ts` matchers may not cover them.
-- **Pass criteria:** every path that reaches a protected operation or object applies the same authorization, ideally enforced once in the service or policy layer that all paths share.
+- **Pass criteria:** every path that reaches a protected operation or object applies the same authorization, ideally enforced once in the service or policy layer that all paths share. Deprecated or undocumented routes are either removed or carry the same checks `[added]`.
 - **Verify before reporting:** confirm the alternate path is actually routed and reachable by the attacker, and that it skips the check (not just goes through a different but equivalent check).
 - **Secure pattern:** authorization in the shared service or policy layer (method-level, AUTHZ-10) plus URL rules; disable unused framework endpoints; serve protected files through an authorizing handler.
 - **Insufficient fixes / anti-patterns:** protecting only the "official" UI route; checks only in the controller of one module.
@@ -372,7 +375,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-10 — Method-level authorization activated and consistent
 
-- **Classification:** Kingdom K2 API Abuse (annotations silently inert) / K3 · STRIDE E · CWE-862 · OWASP A01:2021 · *bug*.
+- **Classification:** Kingdom K2 API Abuse (annotations silently inert) / K3 · STRIDE E · CWE-862 · OWASP A01:2025 (A01:2021) · *bug*.
 - **Tier:** P2 — inert annotations, framework knowledge
 - **Course:**
   - `@EnableMethodSecurity` + `@PreAuthorize("hasRole('SALES')")` on `deletePurchase`. In v04 the annotation was **commented out**; v05 activated it together with the URL rule [L08].
@@ -403,7 +406,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-11 — Vertical privilege escalation through role, permission and account management
 
-- **Classification:** Kingdom K3 · STRIDE E · CWE-269, CWE-266, CWE-863 · OWASP A01:2021 · *bug* or *flaw*.
+- **Classification:** Kingdom K3 · STRIDE E · CWE-269, CWE-266, CWE-863 · OWASP A01:2025 (A01:2021) · *bug* or *flaw*.
 - **Tier:** P1 — role-management escalation, high impact
 - **Course:**
   - Elevation of privilege = *"Attacker gets more privileges than he is entitled to"*, e.g. *"circumventing poor access control"* [L10 slides 31–32].
@@ -436,7 +439,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-12 — Multi-tenant isolation [added]
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I, T · CWE-639, CWE-668 · OWASP A01:2021, API1:2023 · typically a *flaw*.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I, T · CWE-639, CWE-668 · OWASP A01:2025 (A01:2021), API1:2023 · typically a *flaw*.
 - **Tier:** P2 — tenant isolation; ASVS 8.4.1 L2
 - **Course:** not taught as a separate topic. It extends object-level access control [L04 P3 s.8–15] and Encapsulation (strict boundaries between users and data) [L03 s.18] to organisations or tenants.
 - **Applies when:** the data model has `tenant_id`, `org_id`, `account_id`, `workspace_id`, a schema per tenant, or a database per tenant.
@@ -464,7 +467,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-13 — No trust based on network location, hostnames or spoofable headers
 
-- **Classification:** Kingdom K2 API Abuse, *wrong security assumptions* · STRIDE S, E · CWE-350, CWE-290, CWE-291, CWE-807 · OWASP A01:2021 / A07:2021 · typically a *flaw*.
+- **Classification:** Kingdom K2 API Abuse, *wrong security assumptions* · STRIDE S, E · CWE-350, CWE-290, CWE-291, CWE-807 · OWASP A01:2025 (A01:2021) / A07:2025 (A07:2021) · typically a *flaw*.
 - **Tier:** P2 — proxy trust configuration knowledge
 - **Course:**
   - Reverse-DNS allow-list (`alice.zhaw.ch`): *"DNS is (usually) not secure"*. Java `getHostName`, C `gethostbyaddr` [L03 s.11].
@@ -495,7 +498,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-14 — Admin, debug and management interfaces not exposed without authorization
 
-- **Classification:** Kingdom K7 Encapsulation (leftover debug code) / K* Environment · STRIDE E, I · CWE-489, CWE-215, CWE-306, CWE-749 · OWASP A01:2021 / A05:2021 · *bug* (configuration).
+- **Classification:** Kingdom K7 Encapsulation (leftover debug code) / K* Environment · STRIDE E, I · CWE-489, CWE-215, CWE-306, CWE-749 · OWASP A01:2025 (A01:2021) / A02:2025 (A05:2021) · *bug* (configuration).
 - **Tier:** P1 — exposed admin/actuator endpoints, frequently exploited
 - **Course:**
   - Remove sample and admin apps (Tomcat `manager`, `host-manager`, `examples`) and default accounts (`tomcat-users.xml` `admin/password`) [L04 App s.13–16].
@@ -530,7 +533,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-15 — Authorization decisions fail closed
 
-- **Classification:** Kingdom K5 Error Handling / K2 unchecked return values · STRIDE E · CWE-636, CWE-280, CWE-252, CWE-755 · OWASP A01:2021 · *bug*.
+- **Classification:** Kingdom K5 Error Handling / K2 unchecked return values · STRIDE E · CWE-636, CWE-280, CWE-252, CWE-755 · OWASP A01:2025 (A01:2021), A10:2025 (fail-open) · *bug*.
 - **Tier:** P2 — fail-open paths need exception tracing
 - **Course:**
   - Fail Securely: `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }` grants admin on any error [L06 S06-12].
@@ -560,7 +563,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-16 — Least-privilege database accounts as second line of defense
 
-- **Classification:** Kingdom K3 Security Features / K* Environment · STRIDE E, T · CWE-250, CWE-272 · OWASP A05:2021 / A01:2021 · typically a *flaw* (configuration or design). OS process and file privileges are FILE-11.
+- **Classification:** Kingdom K3 Security Features / K* Environment · STRIDE E, T · CWE-250, CWE-272 · OWASP A02:2025 (A05:2021) / A01:2025 (A01:2021) · typically a *flaw* (configuration or design). OS process and file privileges are FILE-11.
 - **Tier:** P3 — least-privilege DB is defense in depth
 - **Course:**
   - Marketplace DB user `marketplace` gets `GRANT SELECT ON marketplace.*` and `INSERT, DELETE` on `Product`/`Purchase` only: *"only the necessary rights ... (principle of least privilege)"* [L08 'Data Model (2)'].
@@ -588,7 +591,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 
 ### AUTHZ-17 — Separation of privileges for high-value actions
 
-- **Classification:** Kingdom K3 · STRIDE E, R · CWE-654, CWE-284 · OWASP A04:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 · STRIDE E, R · CWE-654, CWE-284 · OWASP A06:2025 (A04:2021) · typically a *flaw*.
 - **Tier:** P3 — four-eyes; ASVS 2.3.5 L3
 - **Course:**
   - Separation of Privileges (four-eyes) means *"a single user"* must not *"carry out and conceal"* an action. E-banking transfers ≥ 10'000 CHF are checked by a manager before execution, which *"can usually easily be integrated into the application code"* [L06 S06-17..19].
@@ -609,6 +612,42 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 - **Rating hints:** impact high for financial actions. Likelihood depends on insider threat (L11: insiders are hard to grasp, so use OWASP RR factors).
 - **Fix constraints (for remediation tasks):** introducing approval changes business processes, so propose it and do not silently enforce it. Tests: self-approval is rejected, and execution without approval is rejected.
 
+### AUTHZ-18 — Delegated authorization: scopes, API-key permissions and client per operation [added]
+
+- **Classification:** Kingdom K3 Security Features · STRIDE E · CWE-285, CWE-863 · OWASP A01:2025 (A01:2021), A07:2025 (A07:2021), API5:2023 · typically a *flaw* (no route-to-scope model) or *bug* (one route forgotten)
+- **Tier:** P2 — needs protocol knowledge and a route-to-scope map
+- **Course:** not covered as such. It applies the course rule *"authorization must be checked with every single access"* [L02 s.9] to delegated credentials. The OAuth scope and API-key permission model is [added] (ASVS 5.0 10.3.1-10.3.2 L2, 9.2.3; A07:2025 names a credential's "scope and intended audience").
+- **Applies when:** the API accepts OAuth access tokens issued to third-party or first-party clients, personal access tokens, or API keys with a permission set.
+- **Look for:**
+  - Resource servers that only check that a token is valid (`authenticated()`, `passport.authenticate('jwt')`, `[Authorize]` without a policy) while no route checks `scope`/`scp`/`permissions`.
+  - Scopes checked on reads but not on writes or deletes; default wildcard or `admin` scopes granted to every client.
+  - Substring or prefix scope matching (`scopes.includes('read')`, `scope.startsWith('orders')`), or the space-separated `scope` string compared as a whole.
+  - API keys or personal access tokens without a permission set, or with a set that is stored but never checked (every key acts as the full user).
+  - The client (`azp`/`client_id`) ignored where third-party clients exist; downstream calls made with broader machine tokens instead of the caller's scope (→ AUTHZ-01).
+  - Token audience at the resource server → SESS-10; user-level object checks still apply on top (AUTHZ-01/02).
+- **Language hints:**
+  - Java/Spring: `hasAuthority('SCOPE_orders:write')`, `@PreAuthorize("hasAuthority('SCOPE_x')")`; `JwtAuthenticationConverter` mapping `scp`.
+  - Node: `express-oauth2-jwt-bearer` `requiredScopes('read:orders')`; custom checks on `req.auth.payload.scope`.
+  - Python: FastAPI `Security(get_user, scopes=["orders:write"])` + `SecurityScopes`; DRF `TokenHasScope`/`required_scopes` (django-oauth-toolkit).
+  - PHP/Laravel: Passport/Sanctum `tokenCan('x')`, `scopes:`/`scope:` or `abilities:`/`ability:` middleware.
+  - Go: custom middleware on `claims.Scope`; check for `strings.Contains`.
+  - C#: `[Authorize(Policy = "orders.write")]` with `RequireClaim("scope", …)`/`RequireScope(...)` (Microsoft.Identity.Web).
+  - Ruby: Doorkeeper `doorkeeper_authorize! :write`.
+- **Pass criteria:** each operation declares its required scope or permission; the resource server enforces it with exact matching on every method, on top of user-level authorization; API keys and personal access tokens carry an enforced permission set; the client is checked where it matters.
+- **Verify before reporting:**
+  - A gateway may enforce scopes; accept it only when its config is in the repo, otherwise `not_verified`.
+  - First-party-only tokens with a single all-access scope and no third-party clients → lower severity (hardening).
+  - Confirm that the token type really carries scopes and that a lower-scoped token can be obtained by an attacker.
+- **Secure pattern:** a route-to-scope map enforced centrally (method-level policies such as `hasAuthority('SCOPE_orders:write')`), exact scope-set membership, deny when the scope is missing, and the user's own permissions still checked.
+- **Insufficient fixes / anti-patterns:**
+  - Checking scopes only in the client or in the consent screen.
+  - "Read" scope enforced via HTTP method only.
+  - Granting every client all scopes "for simplicity".
+- **Rating hints:** A read-only or narrowly scoped token able to write or reach admin operations → privilege escalation for any token holder: likelihood Moderate (needs a token, often easy to get via a third-party app), impact High.
+- **Fix constraints (for remediation tasks):**
+  - Inventory which clients and keys use which operations before enforcing, so legitimate integrations keep working; issue missing scopes first.
+  - Regression tests: a token without the required scope gets 403 on each protected operation; a token with it succeeds; a key without permissions cannot write.
+
 ## Course lessons & pitfalls (quick reference)
 - Broken access control has two types: function level (URLs or functions) and object level (IDs of objects). Both need a check **on every request** [L04 P3 s.3, s.15].
 - Object-level bugs are more frequent: the framework gives you function-level checks, but object checks are hand-written per handler and easily forgotten [L04 P3 s.14; Exam Q4f].
@@ -627,7 +666,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 - Scanners and SAST miss missing-ownership bugs, so manual reasoning is required. In dynamic tests "object not found" is inconclusive [L04 P3 s.10, s.44–45 notes].
 
 ## Boundaries
-- **In scope:** function-level and object-level authorization, deny-by-default, rule order and matching, complete mediation across entry points, UI-only enforcement, mass assignment and over-posting of server-controlled fields, privilege escalation, source of the role and principal, tenant isolation, header- or hostname-based trust in authorization decisions, admin and debug interfaces on the public listener, fail-closed authorization, DB-account least privilege, and separation of privileges.
+- **In scope:** function-level and object-level authorization, scope and permission enforcement for delegated tokens and API keys (AUTHZ-18), deny-by-default, rule order and matching, complete mediation across entry points, UI-only enforcement, mass assignment and over-posting of server-controlled fields, privilege escalation, source of the role and principal, tenant isolation, header- or hostname-based trust in authorization decisions, admin and debug interfaces on the public listener, fail-closed authorization, DB-account least privilege, and separation of privileges.
 - **WEB:** CSRF tokens, SameSite and CORS. A CORS misconfiguration that leaks data cross-origin belongs there, even though OWASP files it under A01.
 - **AUTHN/SESS:** login, password storage, brute force, session fixation and cookie flags, plus JWT verification (signature, `alg`, `exp`, key strength). AUTHZ-08 only asks whether the *authorization decision* trusts client-controlled identity data.
 - **DATA:** excessive data exposure (which *fields* a response reveals) is DATA-06. Write-side field control is AUTHZ-07. Secret *content* in diagnostic output is DATA-15. Reachability of those interfaces on the public listener is AUTHZ-14.

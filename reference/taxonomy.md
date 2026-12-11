@@ -11,7 +11,7 @@ Module ids used below: VAL input validation · INJ injection · XSS output encod
 authentication · SESS sessions & tokens · AUTHZ access control · WEB CSRF/CORS/headers · CRYPTO
 cryptography/TLS · DATA secrets & data exposure · FILE files/uploads/SSRF · MEM memory safety ·
 RACE concurrency/time & state · ERR error handling & logging · CFG configuration & supply chain ·
-DESIGN principles & threats · MOB mobile.
+DESIGN principles & threats · MOB mobile · AI LLM integration, agents & MCP `[added]`.
 
 ---
 
@@ -252,7 +252,8 @@ issues by name in L09 and Labs 1/5: BOLA, mass assignment, excessive data exposu
   `API1:2023-Broken Object Level Authorization`. The id prefix is what counts, so short names like
   `API1:2023-BOLA` are fine.
 - A finding may list several entries.
-- The skill stays on the 2021 / 2023 editions so that reports remain comparable.
+- The skill keeps the 2021 / 2023 ids so that reports remain comparable; newer modules add the
+  2025 id in front (§6.1).
 
 | OWASP Top 10 2021 | OWASP API Security Top 10 2023 |
 |---|---|
@@ -269,6 +270,31 @@ issues by name in L09 and Labs 1/5: BOLA, mass assignment, excessive data exposu
 
 Add API ids only when the affected code is an API (REST, GraphQL, RPC). A04:2021 fits most
 `defect_type: flaw` findings, alongside their specific category.
+
+### 6.1 OWASP Top 10:2025 mapping `[added]`
+
+The course uses the 2021 ids, so they stay. Checklists write the 2025 id first and the 2021 id in
+brackets, e.g. `OWASP A05:2025 Injection (A03:2021)`; the `owasp` field may carry both entries.
+
+| OWASP Top 10 2021 | OWASP Top 10 2025 |
+|---|---|
+| A01:2021 Broken Access Control | A01:2025 Broken Access Control |
+| A02:2021 Cryptographic Failures | A04:2025 Cryptographic Failures |
+| A03:2021 Injection (incl. XSS) | A05:2025 Injection |
+| A04:2021 Insecure Design | A06:2025 Insecure Design |
+| A05:2021 Security Misconfiguration (incl. XXE) | A02:2025 Security Misconfiguration |
+| A06:2021 Vulnerable and Outdated Components | A03:2025 Software Supply Chain Failures (new scope: build systems, CI/CD, distribution, dependencies) |
+| A07:2021 Identification and Authentication Failures | A07:2025 Authentication Failures |
+| A08:2021 Software and Data Integrity Failures | A08:2025 Software or Data Integrity Failures |
+| A09:2021 Security Logging and Monitoring Failures | A09:2025 Security Logging and Alerting Failures |
+| A10:2021 Server-Side Request Forgery (SSRF) | merged into A01:2025 Broken Access Control |
+| — | A10:2025 Mishandling of Exceptional Conditions (new: fail-open error handling, unchecked errors, resource states after failures) |
+
+OWASP GenAI LLM Top 10 2026 (module AI; supersedes the 2025 edition, ids renumbered, see
+`checklists/17-llm-and-agents.md`): LLM01 Prompt Injection · LLM02 Sensitive Information Disclosure ·
+LLM03 Excessive Agency · LLM04 Supply Chain · LLM05 Data and Model Poisoning · LLM06 Unbounded
+Consumption · LLM07 Misinformation · LLM08 Hidden Context Exposure · LLM09 Vector and Embedding
+Weaknesses · LLM10 Improper Output Handling.
 
 ---
 

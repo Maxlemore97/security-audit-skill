@@ -1,10 +1,10 @@
 ---
 id: INJ
 title: Interpreter Injection
-version: 1.0
+version: 1.1
 applies_when: Any code that passes data to an interpreter or parser - SQL/NoSQL databases, OS shells and processes, code/expression/template engines, XML/LDAP/XPath processors, HTTP headers, log files or deserializers.
 course_refs: L01 s15, s20-22; L03 s3-4, s9; L04 P1 s11-59, P3 s38-44, App s9, s29-30, s49-57; L08 Marketplace v01-v03 (prepared statements, JPA, least-privilege DB user, error leakage); L09 s7; L11 s14; Lab 2 attacks 1, 8; Lab 3.1-3.5; Lab 4.1; Lab 5.6; Lab 8 Ch2, Ch4; Exam Q2c-d, Q4b-c
-standards: OWASP A03:2021 Injection, A08:2021 (deserialization); OWASP ASVS V5 (Validation, Sanitization and Encoding); CWE-74, CWE-89, CWE-78, CWE-94, CWE-611, CWE-113, CWE-117, CWE-502
+standards: OWASP A05:2025 Injection (A03:2021), A08:2025 Software or Data Integrity Failures (A08:2021, deserialization), A02:2025 Security Misconfiguration (A05:2021, XXE); OWASP ASVS 5.0 V1 (Encoding and Sanitization), V15.3 (prototype pollution); CWE-74, CWE-89, CWE-78, CWE-94, CWE-611, CWE-113, CWE-117, CWE-502, CWE-1321
 ---
 
 # Interpreter Injection
@@ -47,7 +47,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-01 — SQL built by concatenation (prepared statements)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, I, E (D) · CWE-89 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, I, E (D) · CWE-89 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — SQLi core, grep-able, CWE #2
 - **Course:** L04 P1 s12-44 (root cause "puts together SQL queries with string concatenation"; login bypass `' OR ''='` s15; error-based detection with `'` s16-18; UNION extraction s19-27; numeric contexts need no quote s27; stacked queries via `executeBatch()` s28-29; INSERT injection creating an admin row s30-31; fix s44: "never build SQL queries with string concatenation … use prepared statements", input validation secondary because of `O'Brian`); L08 v01→v02 (JdbcTemplate concatenation in `findById`, `findByDescription`, `PurchaseRepository.save`; fix with `?` placeholders and the wildcard in the bound value `"%" + description + "%"`; `findById(int)` is "only a security bug" but must be fixed; after the fix the payload is stored literally → verify in the DB); L04 P3 s38, s41-44 (Fortify missed the Spring JDBC SQLi; SpotBugs "Potential JDBC Injection"; LLM finding `ProductRepository.java:31`); L04 App s29-30 (REST path segment `/users/2` used in SQL); L01 s15 (Heartland); Lab 3.1-3.3 (login bypass, UNION, blind boolean oracle); Exam Q4c (`getHotels`: `City LIKE '%"+city+"%' AND Price <= "+price`; prevention: prepared statements, because the SQL structure is precompiled and input is bound as data).
 - **Applies when:** the project talks to a relational database (driver, JDBC/ODBC, ORM).
@@ -76,7 +76,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-02 — ORM / query-builder raw query APIs
 
-- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89, CWE-564 (SQL Injection: Hibernate) · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89, CWE-564 (SQL Injection: Hibernate) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — ORM raw APIs, grep-able SQLi
 - **Course:** L08 v03 (`ProductRepositoryVulnerable.java`: `entityManager.createQuery("SELECT p FROM Product p WHERE p.description LIKE '%" + description + "%'")` → `no-match%' OR '%' = '` returns all products; `createNativeQuery(…)` + concatenation → UNION works; JPQL generally has no UNION but boolean injection still works; conclusion: "make sure to work with interfaces such as CrudRepository and use named parameters. Avoid using EntityManager and native queries, and never use string concatenation"; safe: `@Query("… LIKE CONCAT('%', :description, '%')")` + `@Param`, derived `findByDescriptionContaining`, `save(entity)`); L04 P3 s42 (SAST tools do not understand framework DB access).
 - **Applies when:** an ORM, query builder or data mapper is used.
@@ -102,7 +102,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-03 — Non-bindable SQL parts (identifiers, ORDER BY)
 
-- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — ORDER BY/identifier residue, grep-able
 - **Course:** largely [added]. L08 extract, generalized rule for prepared statements: identifiers (table/column names, ORDER BY) cannot be bound and need allowlisting (marked as an addition there); L04 P1 s44 (prepared statements primary; validation where binding is impossible); L04 P1 s52 (strict allowlisting when the primary defense is not available).
 - **Applies when:** queries use user-chosen sort columns, sort directions, table/column names, column lists, LIMIT/OFFSET (some drivers) or variable-length IN lists.
@@ -127,7 +127,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-04 — Second-order SQLi and dynamic SQL in procedures
 
-- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, I · CWE-89 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — second-order needs stored-data tracing
 - **Course:** L04 P1 s11 (injected data may come "from a user or another system"); L04 P3 s44 (stored XSS fed by SQLi — payloads persist and are reused); L08 v02 (after the fix, the SQLi payload is stored literally — stored data remains attacker-controlled); L06 s29 (don't trust data from services/the DB). The term "second order" and stored-procedure specifics are [added] (not a named class in L04).
 - **Applies when:** data read from the DB/cache/files is reused in dynamic SQL, or the database contains stored procedures, functions or triggers.
@@ -154,7 +154,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-05 — OS command injection
 
-- **Classification:** Kingdom K1 · STRIDE T, I, E · CWE-78, CWE-77, CWE-88 (argument injection [added]) · OWASP A03:2021 · typically a *bug*; *flaw* if the design requires shelling out with user data
+- **Classification:** Kingdom K1 · STRIDE T, I, E · CWE-78, CWE-77, CWE-88 (argument injection [added]) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*; *flaw* if the design requires shelling out with user data
 - **Tier:** P1 — command injection, #1 KEV weakness
 - **Course:** L03 s3-4 (Exercise 1: `Runtime.exec({"/bin/sh", "-c", "ls " + directory})` → `"/etc; cat /etc/passwd"`; fix as taught: "perform proper input validation"); L04 P1 s45-52 (`"/bin/sh", "-c", "cat " + filename`; WebGoat's partial transformation still injectable, s49 notes; probes `"`, `; ifconfig`, `& ipconfig`; quoted path broken out with `"; ifconfig"`; app ran as root → "remote root shell"; fix s52: (1) don't invoke the OS — use I/O classes such as `FileReader`/`FileInputStream`, (2) strict allowlisting: letters, maybe digits, one dot, ≤25 chars, (3) minimal privileges); Lab 2 attack 8 (`"du -h " + FILES_DIR + options` via `/bin/sh -c`; `USAGE *; nmap localhost`; fix `validateCommand` = `^USAGE [*.]$`); Lab 4.1 (Pinger `ping -c 1 <input>`; `;`, `&&`, `|` work); Lab 8 Ch2 (reverse shell via `child_process.exec`; fix: `execFile` with argument array and no shell); Exam Q2c (`cmd[2] = "ping -c 1 " + args[0]` → `java Ping "localhost; id"`; fix: argument array without `/bin/sh -c` + validate the host); Exam Q2d (non-setuid `java` still runs injected commands as the invoking user — still a vulnerability); L01 s15 (Heartland: SQLi → OS commands).
 - **Applies when:** the code starts processes or calls shell/OS command APIs.
@@ -182,7 +182,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-06 — Code injection (eval, dynamic dispatch)
 
-- **Classification:** Kingdom K1 (7PK "Unsafe Reflection" [added]) · STRIDE T, I, E · CWE-94, CWE-95, CWE-470 (Unsafe Reflection), CWE-621 (Variable Extraction Error) · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 (7PK "Unsafe Reflection" [added]) · STRIDE T, I, E · CWE-94, CWE-95, CWE-470 (Unsafe Reflection), CWE-621 (Variable Extraction Error) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — eval/code injection, CWE #10
 - **Course:** Lab 8 Ch2 (Node.js PDF export: path parameters `from`/`range` of `GET /api/order/from/<FROM>/range/<QUANTITY>` inserted unvalidated into evaluated server-side JS → `1;require('child_process').exec(…)` → reverse shell as root; asynchronous job gave no in-band signal; developer fix: never evaluate request data as code, validate `from` as a date and `quantity` as a positive integer; infrastructure fix: non-root, egress filtering; insufficient: blacklisting `require`/`exec`, escaping quotes); L04 P2 s45-47 (`eval()` "takes a string and executes it as JavaScript code"; "be extra careful when using unescape() or eval()" — the browser variant belongs to XSS); Lab 5.6 (deprecated single-argument `parse_str($query)` creates arbitrary PHP variables from the query string).
 - **Applies when:** the language/runtime can evaluate strings or dispatch by name at runtime (JS, Python, PHP, Ruby, Groovy, Java scripting/reflection, C# scripting).
@@ -191,15 +191,16 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Dispatch by user-controlled names: Java `Class.forName(param)`, `getMethod(param).invoke`; JS `obj[req.query.fn]()`; Python `getattr(obj, request.args['m'])()`, `__import__(name)`, `importlib.import_module(param)`; Ruby `send(params[:m])`, `constantize`; PHP `$func()`, `call_user_func($_GET['f'])`, `new $class`.
   - Dynamic module loading from input: `require(userPath)`, `import(userPath)`, PHP `include($_GET['page'])` (also file inclusion → FILE).
   - Variable injection: PHP `extract($_GET/$_POST)`, single-argument `parse_str($str)`, variable variables `$$name`.
+  - JNDI lookups with user-influenced names (`InitialContext.lookup(x)`, `JndiTemplate.lookup(x)`): `ldap://`/`rmi://` URLs load remote objects (ASVS 5.0 1.3.8) [added].
 - **Language hints:**
-  - Java/Kotlin: `ScriptEngineManager().getEngineByName(…).eval(`, `GroovyShell`, `Class.forName(`, `Method.invoke`, runtime compilers (`javax.tools.JavaCompiler`, Janino).
+  - Java/Kotlin: `ScriptEngineManager().getEngineByName(…).eval(`, `GroovyShell`, `Class.forName(`, `Method.invoke`, runtime compilers (`javax.tools.JavaCompiler`, Janino), `InitialContext.lookup(` with non-constant names [added].
   - JS/TS (Node): `eval(`, `Function(`, `vm.run*`, `setTimeout("…" + x)`, `require(x)`, sandbox libs such as `vm2`/`safe-eval` (escapable) [added].
   - Python: `eval(`, `exec(`, `compile(`, `getattr(`, `__import__(`, `importlib.import_module(`; safe for literals only: `ast.literal_eval`.
   - PHP: `eval(`, `assert(`, `create_function(`, `preg_replace('/…/e'`, `call_user_func(`, `$$`, `extract(`, `parse_str($x)` (one argument).
   - Go: no eval; watch embedded interpreters (`goja`, `otto`, `yaegi`) and `plugin.Open(userPath)`.
   - C#: `CSharpScript.EvaluateAsync(`, `Type.GetType(param)` + `Activator.CreateInstance`, `MethodInfo.Invoke`, `DataTable.Compute(expr)` [added].
   - Ruby: `eval(`, `instance_eval(`, `class_eval(`, `send(params…)`, `public_send`, `constantize`, `Object.const_get(param)`.
-- **Pass criteria:** untrusted data is never evaluated as code; dynamic dispatch/import uses a fixed allowlist map from public names to functions/classes; request data is never extracted into program variables.
+- **Pass criteria:** untrusted data is never evaluated as code; dynamic dispatch/import uses a fixed allowlist map from public names to functions/classes; request data is never extracted into program variables; JNDI names are constants or come from an allowlist [added].
 - **Verify before reporting:** the evaluated string contains attacker-influenced data (incl. stored data); `JSON.parse` and `ast.literal_eval` are not code evaluation; reflection on constant names is fine.
 - **Secure pattern:** replace eval with parsing (`JSON.parse`, `Number()`, a date parser, a restricted expression parser); allowlist maps (`{"pdf": exportPdf, "csv": exportCsv}`); typed validation of the inputs (date, positive integer — Lab 8 Ch2); two-argument `parse_str($q, $arr)`.
 - **Insufficient fixes / anti-patterns:** keyword blacklists (`require`, `exec`, `process`); escaping quotes; "sandboxes" such as Node `vm`/`vm2` or Python restricted globals [added]; relying on asynchronous execution hiding output.
@@ -208,7 +209,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-07 — Insecure deserialization [added]
 
-- **Classification:** Kingdom K1 (not in the course's kingdom examples) · STRIDE T, E, D · CWE-502 · OWASP A08:2021 · typically a *bug*; *flaw* if the protocol is designed around native serialization of client data
+- **Classification:** Kingdom K1 (not in the course's kingdom examples) · STRIDE T, E, D · CWE-502 · OWASP A08:2025 Software or Data Integrity Failures (A08:2021) · typically a *bug*; *flaw* if the protocol is designed around native serialization of client data
 - **Tier:** P1 — deserialization sinks grep-able, CWE #15
 - **Course:** [added] — deserialization vulnerabilities are not taught (L07 scope note; L04 list of uncovered classes). Closest course material: L07 examples store keys with `ObjectOutputStream.writeObject`/`ObjectInputStream.readObject()` without comment (the extract flags `readObject()` on untrusted files as a review risk); L06 s29 (don't trust input and services); L10 s27 (data read back from storage crosses a trust boundary).
 - **Applies when:** the code deserializes bytes/strings an attacker can supply or modify (requests, cookies, hidden fields, caches, queues, uploaded files, shared session stores).
@@ -234,7 +235,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-08 — XML external entities (XXE) and parser config
 
-- **Classification:** Kingdom K1 (7PK "XML Validation" [added]) · STRIDE I, D, E (via SSRF) · CWE-611, CWE-776 (entity expansion) · OWASP A05:2021 (A04:2017 XXE) · typically a configuration *bug*
+- **Classification:** Kingdom K1 (7PK "XML Validation" [added]) · STRIDE I, D, E (via SSRF) · CWE-611, CWE-776 (entity expansion) · OWASP A02:2025 Security Misconfiguration (A05:2021; A04:2017 XXE) · typically a configuration *bug*
 - **Tier:** P1 — XXE parser config; ASVS 1.5.1 L1
 - **Course:** L04 P1 s55-59 (external entities fetch local or remote content via a URL; `<!ENTITY attack SYSTEM "file://localhost/etc/passwd">` stored and reflected; backends may accept XML "even if the client-side only sends JSON data", s56 notes; fix s59: "configure the XML parser correctly" — not supporting external entities "effectively prevents XML External Entity injection attacks"; "if possible, don't use XML but use less complex data formats such as JSON"); Lab 3.4 (Bulk Order XML upload, `file:///etc/shadow`); Lab 3.5 (same XXE → SSRF to `http://127.0.0.1:8888/debug`, leaking the MySQL password and the JWT key; input validation alone is weaker than parser configuration).
 - **Applies when:** the application parses XML from untrusted sources (request bodies, uploads incl. DOCX/XLSX/SVG, SAML, SOAP, RSS, XSLT, configuration supplied by users).
@@ -262,7 +263,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-09 — Expression-language injection (SpEL/OGNL) [added]
 
-- **Classification:** Kingdom K1 · STRIDE T, E · CWE-917 (Expression Language Injection), CWE-94 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, E · CWE-917 (Expression Language Injection), CWE-94 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — EL injection rarer, Java-specific
 - **Course:** [added] — not covered in the slides. Related course lesson: never evaluate request data as code (Lab 8 Ch2); the course framework (Spring/Thymeleaf, L08) evaluates SpEL internally, so user-controlled expression strings are a realistic sink in course-style apps.
 - **Applies when:** an expression-language engine evaluates strings at runtime: Spring SpEL, Struts 2/OGNL, Jakarta EL, MVEL, JEXL, Spring Data `@Query` SpEL, rule engines, formula features.
@@ -288,7 +289,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-10 — Server-side template injection [added]
 
-- **Classification:** Kingdom K1 · STRIDE T, I, E · CWE-1336 (Improper Neutralization of Special Elements Used in a Template Engine), CWE-94 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, I, E · CWE-1336 (Improper Neutralization of Special Elements Used in a Template Engine), CWE-94 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — SSTI; ASVS 1.3.7 L2
 - **Course:** [added] — not covered. Related: L08 (Thymeleaf templates as view technology; `th:utext` vs `th:text` is output encoding → XSS module); L04 P3 s42 (SAST tools lack understanding of the view technology → review templates manually).
 - **Applies when:** a template engine renders templates and some part of the template **source** or the template **name** is influenced by users (user-editable mail/CMS/notification templates, template names from input, string concatenation into template source).
@@ -297,10 +298,11 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Thymeleaf view names or fragment selectors built from input (`return "pages/" + lang;`) and `__${…}__` preprocessing of user data [added].
   - Template names/paths from requests (`render(request.args['tpl'])`) — also file inclusion (FILE).
   - Template contexts exposing dangerous objects (Freemarker `?new`/`Execute`, application beans, `request`/`os` objects) [added].
+  - Python format-string injection: a user-supplied format string passed to `str.format(obj=…)`/`format_map` allows attribute and index traversal (`{obj.__init__.__globals__[SECRET]}`) and leaks secrets (ASVS 5.0 1.3.10) [added].
 - **Language hints:**
   - Java/Kotlin: Freemarker `new Template(…, new StringReader(x), …)`, Velocity `evaluate`, Thymeleaf `return "…" + userInput` from controllers, Pebble `getLiteralTemplate(x)`.
   - JS/TS (Node): `ejs.render(x)`, `pug.render(x)`/`pug.compile(x)`, `nunjucks.renderString(x)`, `Handlebars.compile(x)`, `_.template(x)`.
-  - Python: `render_template_string(`, `Environment().from_string(`, `jinja2.Template(`, `django.template.Template(`, `mako.template.Template(`.
+  - Python: `render_template_string(`, `Environment().from_string(`, `jinja2.Template(`, `django.template.Template(`, `mako.template.Template(`; `user_fmt.format(obj)`/`.format_map(` (safe: `string.Template.safe_substitute` with plain values) [added].
   - PHP: Twig `createTemplate(`, Smarty `string:` resources, `Blade::render(`.
   - Go: `text/template`/`html/template` `Parse(userInput)` (with FuncMaps exposing system functions).
   - C#: RazorEngine/RazorLight `CompileRenderStringAsync(key, userTemplate, …)`.
@@ -314,7 +316,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-11 — NoSQL injection [added]
 
-- **Classification:** Kingdom K1 · STRIDE T, I, S · CWE-943 (Improper Neutralization of Special Elements in Data Query Logic) · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, I, S · CWE-943 (Improper Neutralization of Special Elements in Data Query Logic) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — NoSQL operator injection common; 1.2.4 L1
 - **Course:** [added] — NoSQL is not covered. Course basis: injection into any interpreter (L04 P1 s11); attacker-controlled structure changing semantics (JSON duplicate-key injection, L04 P1 s54); login bypass by changing query logic (Lab 3.1).
 - **Applies when:** MongoDB, CouchDB, Elasticsearch, Redis, DynamoDB, Firestore, Cassandra (CQL), Neo4j (Cypher) or similar stores are queried with input.
@@ -339,7 +341,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-12 — JSON/XML injection via string building
 
-- **Classification:** Kingdom K1 · STRIDE T, E · CWE-91 (XML Injection), CWE-116, CWE-74 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, E · CWE-91 (XML Injection), CWE-116, CWE-74 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — needs consumer parsing semantics
 - **Course:** L04 P1 s53-54 (frontend builds JSON by concatenation `"{ \"account\":\"user\",\"username\":\"" + username + "\",\"password\":\"" + password + "\" }"`; `password=Un6-rT1R","account":"admin` → duplicate key, the parser keeps the last → admin; XML user-store variant appends `<admin>1</admin>` and an extra user); L04 P1 s59 (fix: input validation before inserting, strict whitelisting of allowed characters + maximum length); L03 s9 (XML injection named).
 - **Applies when:** code produces JSON, XML, YAML, CSV, properties/INI or other structured documents (incl. inter-service messages, SOAP bodies, config files) from data.
@@ -365,7 +367,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-13 — HTTP header / CRLF injection, response splitting
 
-- **Classification:** Kingdom K1 (7PK "HTTP Response Splitting" [added]) · STRIDE T, S · CWE-113, CWE-93 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 (7PK "HTTP Response Splitting" [added]) · STRIDE T, S · CWE-113, CWE-93 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — modern runtimes reject CRLF
 - **Course:** L04 App s49-57 (user data in response headers, typically the `Location` header of 30x redirects; injected CR/LF makes the browser see two responses, the attacker controls the second; also web-cache poisoning (Klein 2004); fix s57: "make sure that the attacker cannot insert carriage return (CR) and linefeed (LF) characters when the data is inserted by the web application into HTTP response headers"); Lab 8 Ch4 (login service copies `lang` verbatim into `Set-Cookie: lang=<value>;` → `EN%0d%0aSet-Cookie: LOGON=ok…` forges the WAF's trust cookies → admin; fix: strip CR/LF and control characters, never build headers by concatenation, make trust cookies unforgeable; insufficient: filtering only `username`, blocking the literal string "Set-Cookie").
 - **Applies when:** request-derived data is written into HTTP response headers, cookies, redirects, outgoing request headers, or other line-based protocols (SMTP headers, raw sockets) [last two added].
@@ -392,7 +394,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-14 — LDAP and XPath injection [added]
 
-- **Classification:** Kingdom K1 · STRIDE S, I, E · CWE-90 (LDAP Injection), CWE-643 (XPath Injection), CWE-652 (XQuery Injection) · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE S, I, E · CWE-90 (LDAP Injection), CWE-643 (XPath Injection), CWE-652 (XQuery Injection) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — LDAP/XPath rarer; ASVS L2
 - **Course:** [added] — not covered by name. Course basis: injection into any interpreter (L04 P1 s11; L03 s9 "various injection attacks (command injection, SQL injection, XML injection, …)"); same root cause (string building) and fix principle (parameterized APIs, allowlists).
 - **Applies when:** directory services (LDAP/Active Directory) or XPath/XQuery over XML are queried with input.
@@ -416,7 +418,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-15 — Log injection / forging
 
-- **Classification:** Kingdom K1 (7PK "Log Forging" [added]) / K5 · STRIDE R, T · CWE-117 · OWASP A09:2021 · typically a *bug*
+- **Classification:** Kingdom K1 (7PK "Log Forging" [added]) / K5 · STRIDE R, T · CWE-117 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *bug*
 - **Tier:** P2 — log injection; ASVS 16.4.1 L2
 - **Course:** mostly [added]. Course basis: L04 App s18-22 (attack detection relies on logged failed logins and validation failures — forged lines undermine it); L10 (repudiation threats: log manipulation); L04 App s57 and Lab 8 Ch4 (the CR/LF principle); L04 P2 (XSS payloads execute for every viewer — HTML log viewers).
 - **Applies when:** request-derived data is written to logs, audit trails or SIEM pipelines.
@@ -443,7 +445,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-16 — Injection amplifiers: multi-statements, DB and process privileges
 
-- **Classification:** Kingdom K3 Security Features / K* Environment (defense in depth) · STRIDE E, I · CWE-250 (Execution with Unnecessary Privileges), CWE-272, CWE-209 · OWASP A05:2021 · typically a configuration *flaw*
+- **Classification:** Kingdom K3 Security Features / K* Environment (defense in depth) · STRIDE E, I · CWE-250 (Execution with Unnecessary Privileges), CWE-272, CWE-209 · OWASP A02:2025 Security Misconfiguration (A05:2021) · typically a configuration *flaw*
 - **Tier:** P3 — amplifiers are defense in depth
 - **Course:** L04 P1 s28-29 (stacked queries are possible with `executeBatch()`-style multi-statement APIs); L04 P1 s44 ("Access the database with minimal privileges (principle of least privilege)"; "avoid disclosing detailed database error information to the user"); L08 v01, slide "Data Model (2)" (`GRANT SELECT ON marketplace.*`, `INSERT, DELETE` only on `Product`/`Purchase`: the attacker "cannot execute any commands (e.g., DROP, ALTER…) that have not been granted" — yet `SELECT` on the whole schema still exposed the `User` hashes); L08 v02 (an exception page revealed the full SQL statement and aided exploitation); L04 P1 s51-52 (OS command injection as root = remote root shell; run with minimal privileges); L01 s15 (Heartland: SQLi escalated to OS commands); Lab 2 attack 1 (running as non-root removes the capability, not the vulnerability); Lab 8 Ch2 (egress filtering would have blocked the reverse shell); Exam Q2d.
 - **Applies when:** the code contains interpreter sinks covered by this module (SQL, OS commands, code evaluation, NoSQL) — this check rates what an injection in them could escalate to. The general least-privilege review of DB accounts and process users belongs to CFG-06/CFG-07 (and AUTHZ-16).
@@ -471,15 +473,19 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### INJ-17 — Other interpreters (CSV, mail, regex, query DSLs) [added]
 
-- **Classification:** Kingdom K1 · STRIDE T, D · CWE-1236 (CSV Injection), CWE-93 (CRLF in mail headers), CWE-1333/CWE-625 (regex from input), CWE-943 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, D · CWE-1236 (CSV Injection), CWE-93 (CRLF in mail headers), CWE-1333/CWE-625 (regex from input), CWE-943 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — mixed L2/L3 sinks, quick grep
 - **Course:** [added] — not covered. Course basis: injection into any interpreter (L04 P1 s11) and allowlisting before inserting data into structured formats (L04 P1 s59).
-- **Applies when:** the application exports CSV/spreadsheets, sends mail with user-influenced headers, builds regexes or search queries from input, or forwards input into another query language (GraphQL, Elasticsearch/Lucene, OData, SPARQL, JQL, Solr).
+- **Applies when:** the application exports CSV/spreadsheets, sends mail with user-influenced headers, builds regexes or search queries from input, or forwards input into another query language (GraphQL, Elasticsearch/Lucene, OData, SPARQL, JQL, Solr); also LaTeX rendering, raw cache/mail protocol commands and XSLT processing [added].
 - **Look for:**
   - CSV/XLSX exports of user-controlled fields that may start with `=`, `+`, `-`, `@`, TAB or CR (formula execution when opened in a spreadsheet).
   - Regexes compiled from input: `new RegExp(userInput)`, `re.compile(user)`, `Pattern.compile(user)`, `preg_match($user, …)` (ReDoS; PHP `/e` in old versions).
   - Mail headers built by concatenation (`mail()` additional headers, raw `MimeMessage.setHeader`, `smtplib` messages assembled as strings).
   - Lucene/Elasticsearch `query_string` with raw user syntax on sensitive indices; server-side GraphQL query strings built by concatenation; OData `$filter` passed through to a backend.
+  - LaTeX documents built from user input and compiled server-side: `\input`, `\include`, `\write18`, `--shell-escape`/`shell_escape = t` (ASVS 5.0 1.2.8) [added].
+  - Cache and line-protocol commands with user data in keys or values: memcached text protocol or raw Redis commands built by concatenation (CR/LF injects further commands) (ASVS 5.0 1.3.9) [added].
+  - SMTP/IMAP commands assembled from input (`MAIL FROM:`/`RCPT TO:` lines, IMAP `SEARCH`/`SELECT` with mailbox names from users) (ASVS 5.0 1.3.11) [added].
+  - User-supplied XSLT stylesheets compiled and run (`TransformerFactory.newTransformer(userXsl)`, `lxml.etree.XSLT(user)`, `XslCompiledTransform` with `EnableScript`): XSLT can read files, call extension functions and run code (ASVS 5.0 1.3.5) [added].
 - **Language hints:**
   - Java/Kotlin: `Pattern.compile(userInput)` (safe: `Pattern.quote`), OpenCSV/Apache POI writing raw cell values, `QueryBuilders.queryStringQuery(userInput)`.
   - JS/TS (Node): `new RegExp(req.query.q)` (safe: escape with a regex-escape helper), `csv-stringify` without formula escaping, GraphQL query template literals with input.
@@ -488,12 +494,36 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Go: `regexp.Compile(user)` (linear-time RE2, but still validate length) (safe: `regexp.QuoteMeta`), `encoding/csv` writer.
   - C#: `new Regex(userInput)` (safe: `Regex.Escape` + `matchTimeout`), CsvHelper raw fields, `MailMessage.Headers.Add` with input.
   - Ruby: `Regexp.new(params[:q])` (safe: `Regexp.escape`), `CSV.generate` with user data, `Mail` headers from input.
-- **Pass criteria:** exported cells starting with formula characters are neutralized and properly quoted; user text used in regexes is escaped (or a linear-time engine with length limits is used); mail headers are validated against CR/LF and set via library APIs; query DSLs are built with structured builders/parameters.
+- **Pass criteria:** exported cells starting with formula characters are neutralized and properly quoted; user text used in regexes is escaped (or a linear-time engine with length limits is used); mail headers are validated against CR/LF and set via library APIs; query DSLs are built with structured builders/parameters; LaTeX runs without shell escape and with user text escaped; cache, SMTP and IMAP commands go through client libraries that encode arguments; users cannot supply XSLT [added].
 - **Verify before reporting:** CSV injection matters when exports containing other users' data are opened in spreadsheet software; check for existing escaping helpers.
 - **Secure pattern:** library builders and DSL-specific escaping functions; allowlists for searchable fields; prefix `'` for formula-leading cells.
 - **Insufficient fixes / anti-patterns:** stripping `=` only; partial regex escaping.
 - **Rating hints:** mostly Low-Medium; High for mail header injection that turns the app into a spam relay or for DSL injection exposing other tenants' data.
 - **Fix constraints (for remediation tasks):** keep exports machine-readable (prefixing changes cell values — apply only to cells starting with formula characters and document it). Regression test: a cell value `=1+1` is exported as text.
+
+### INJ-18 — Prototype pollution and object-attribute pollution [added]
+
+- **Classification:** Kingdom K1 · STRIDE T, E (D) · CWE-1321 (Improperly Controlled Modification of Object Prototype Attributes), CWE-915 (Improperly Controlled Modification of Dynamically-Determined Object Attributes) · OWASP A05:2025 Injection (A03:2021), A08:2025 Software or Data Integrity Failures (A08:2021); ASVS 5.0 15.3.6 · typically a *bug*
+- **Tier:** P2 — sinks are grep-able, but exploitability needs gadget and data-flow reasoning; ASVS L2
+- **Course:** [added] — not covered. Course basis: attacker-controlled structure changes semantics (JSON duplicate-key injection, L04 P1 s54); never trust the shape of input (L06 s29).
+- **Applies when:** JavaScript/TypeScript (server or browser) merges, clones or sets object properties from request, URL, JSON or config data; or Python code sets attributes recursively from JSON/dicts.
+- **Look for:**
+  - Recursive merge/clone/set on request data without filtering `__proto__`, `constructor` and `prototype`: old lodash `merge`/`defaultsDeep`/`set`/`setWith`/`zipObjectDeep`, jQuery `$.extend(true, …)`, `deepmerge`, `hoek.merge`, `dot-prop`/`object-path` `set`, hand-written `for (k in src)` merges.
+  - Attacker-chosen key paths: `obj[a][b] = v`, `set(obj, req.body.path, v)`, nested-object query parsing (`qs` with `allowPrototypes: true`, `extended: true` body parsers) feeding merges.
+  - Gadgets that turn pollution into impact: `child_process` options (`shell`, `env`, `NODE_OPTIONS`, `execArgv`), template compile options (EJS `outputFunctionName`/`escapeFunction`, Pug/Handlebars compile options), authorization checks of the form `if (user.isAdmin)`, client-side config objects read as `opts.x || default` that reach `innerHTML` or script URLs (client-side prototype pollution → XSS).
+  - Python class pollution: recursive `setattr`/`__dict__.update` merges from JSON that accept `__class__`, `__init__`, `__globals__` or other dunder keys.
+  - Hardening absent: no `Map`/`Object.create(null)` dictionaries, no `Object.freeze(Object.prototype)` or `--disable-proto=delete`, no schema rejecting unknown keys.
+- **Language hints:**
+  - JS/TS (Node and browser): `_.merge(`, `_.defaultsDeep(`, `_.set(obj, userPath`, `$.extend(true,`, `deepmerge(`, `JSON.parse` output (keeps `__proto__` as an own key) passed into any of these, `for (const k in src) target[k] = …`, `qs.parse(x, { allowPrototypes: true })`; safe: `Map`, `Object.create(null)`, key filters for `__proto__`/`constructor`/`prototype`, zod/ajv schemas with `additionalProperties: false`, `structuredClone`.
+  - Python: `def merge(src, dst): … setattr(dst, k, v)` recursing on `hasattr(dst, k)`; `obj.__dict__.update(request.json)`; pydash `set_(obj, user_path, v)`; safe: pydantic models with `extra='forbid'`, explicit field copies.
+  - Ruby: `instance_variable_set("@#{params[:k]}", v)`, `send("#{params[:k]}=", v)` (→ INJ-06 for dispatch); safe: permitted params.
+  - PHP/Java/C#/Go: no prototype chain; object-attribute pollution here is mass assignment (→ AUTHZ-07).
+- **Pass criteria:** user-controlled keys never reach recursive merge/set or attribute setters without schema allowlisting or key filtering (`__proto__`, `constructor`, `prototype`, dunder names); dictionaries keyed by user data use `Map` or null-prototype objects; merge libraries are at versions that block prototype keys.
+- **Verify before reporting:** the merged object really contains attacker-shaped nested data (JSON body, nested query parsing, URL fragment parsers on the client); library version (lodash ≥ 4.17.21 and current `deepmerge`/jQuery ≥ 3.4 block `__proto__` in the listed functions; outdated versions → CFG for the version, here for the reachable flow); name a gadget or say "no gadget found" and rate lower; flat assignment of whitelisted fields is mass assignment (AUTHZ-07), not pollution.
+- **Secure pattern:** validate the body against a strict schema first (unknown keys rejected); build new objects from allowlisted fields; use `Map`/`Object.create(null)` for user-keyed dictionaries; filter dangerous keys in any custom merge; optionally run Node with `--disable-proto=delete` and freeze `Object.prototype` as defense in depth.
+- **Insufficient fixes / anti-patterns:** filtering only `__proto__` (`constructor.prototype` remains); checking keys only at the top level of a recursive merge; `hasOwnProperty` checks on the target instead of the key; relying on `Object.freeze` of a single object.
+- **Rating hints:** Critical/High when a server-side gadget gives RCE (child_process, template options) or an authorization bypass; High for client-side pollution leading to DOM XSS by link; Medium for denial of service (polluted `toString`/`length` crashing every request); Low when no gadget is reachable.
+- **Fix constraints (for remediation tasks):** keep merge semantics for legitimate nested settings (deep defaults, partial updates); when switching to `Map`, update all readers (`map.get` instead of property access) and JSON serialization. Regression test: a body `{"__proto__": {"polluted": 1}}` and `{"constructor": {"prototype": {"polluted": 1}}}` leaves `({}).polluted` undefined; legitimate nested updates still merge.
 
 ## Course lessons & pitfalls (quick reference)
 - **Root cause = string concatenation** of untrusted data into interpreter input; fix the construction, not the data (L04 P1 s12, s44; L03 s4).
@@ -519,4 +549,5 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 - **AUTHZ** owns mass assignment/over-posting (AUTHZ-07) and IDOR; **SESS/AUTHN** own token and cookie integrity (JWT `alg:none`, unsigned trust cookies between components as in Lab 8 Ch4).
 - **ERR** owns error-message leakage (ERR-02) and logging coverage. ERR-12 also lists log injection: report injection of untrusted data into log content at the write site under INJ-15 and cross-reference ERR-12 (log integrity, protection and viewers stay in ERR).
 - **CFG** owns the general least-privilege review of DB accounts and process users (CFG-06/CFG-07, also AUTHZ-16), vulnerable library versions (Log4j, XML parsers, YAML libraries) and container/OS hardening; INJ-16 only rates what an existing injection sink could escalate to. **DATA** owns secrets revealed through injection.
+- LLM prompt injection and model output wiring: see module AI (17-llm-and-agents.md).
 - **MEM** owns C format strings (`printf(user)`, MEM-03) and buffer overflows; **MOB** owns mobile-client specifics (WebView bridges, content providers); **DESIGN** owns architecture decisions such as shell-based integrations.

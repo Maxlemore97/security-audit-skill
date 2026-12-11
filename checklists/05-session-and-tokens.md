@@ -1,11 +1,11 @@
 ---
 id: SESS
 title: Session Management & Authentication Tokens
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: The project keeps authenticated state between requests — server-side sessions with cookies, client-side signed session cookies, remember-me cookies, or bearer/JWT/opaque tokens issued to browsers, SPAs, mobile apps or API clients.
 course_refs: L01 s.26; L03 K3, K4, K7, K* (s.12, s.14, s.18, s.19); L04 P2 s.3, s.11-19, s.25, s.31; L04 P3 s.29, s.36, s.45; L06 S06-10, S06-12; L07 S07-12, S07-16; L08 (Marketplace v04-v05: session handling & cookies); L09 s.7, s.11, s.20-24, s.28-30, s.36, s.53-59, s.64, s.66 (Marketplace v07); L10 (R3 banking app); Lab 3.5; Lab 4.3-4.6; Lab 5.3; Lab 8 Ch1, Ch6, Ch7, Ch8; Lab 9; Exam Q4b, Q4e
-standards: OWASP A07:2021; OWASP ASVS 4.0 V3 (Session Management, incl. V3.5 token-based sessions); OWASP API2:2023; RFC 7519/RFC 8725 (JWT BCP); CWE-384, CWE-330, CWE-331, CWE-613, CWE-614, CWE-1004, CWE-1275, CWE-598, CWE-347, CWE-321, CWE-798, CWE-922
+standards: OWASP A07:2025 Authentication Failures (A07:2021); OWASP ASVS 5.0 V7 (Session Management), V9 (Self-contained Tokens), V10 (OAuth and OIDC), V3.3 (Cookie Setup), V14.3 (client-side data); OWASP API2:2023; RFC 7519/RFC 8725 (JWT BCP; successor draft-ietf-oauth-rfc8725bis is in the RFC Editor queue, not yet an RFC); RFC 9449 (DPoP), RFC 8705 (mTLS-bound tokens), RFC 9700; CWE-384, CWE-330, CWE-331, CWE-613, CWE-614, CWE-1004, CWE-1275, CWE-598, CWE-347, CWE-321, CWE-798, CWE-922
 ---
 
 # Session Management & Authentication Tokens
@@ -37,7 +37,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-01 — Session IDs and opaque tokens are long and CSPRNG-generated
 
-- **Classification:** Kingdom K* Environment (web framework: weak session IDs) / K3 Security Features (insecure randomness) · STRIDE S · CWE-330, CWE-331, CWE-334, CWE-338, CWE-6 · OWASP A07:2021, A02:2021 · a *bug* (custom generator) or misconfiguration
+- **Classification:** Kingdom K* Environment (web framework: weak session IDs) / K3 Security Features (insecure randomness) · STRIDE S · CWE-330, CWE-331, CWE-334, CWE-338, CWE-6 · OWASP A07:2025 (A07:2021), A04:2025 (A02:2021) · a *bug* (custom generator) or misconfiguration
 - **Tier:** P1 — custom ID generators grep-able; 7.2.3 L1
 - **Course:**
   - L03 s.19 K*: "insufficient session ID length or randomness (may allow session ID guessing attacks)".
@@ -111,7 +111,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-02 — Token signature verified with a pinned algorithm (no alg=none, no algorithm confusion)
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, T, E · CWE-347, CWE-345, CWE-327, CWE-287 · OWASP A02:2021, A07:2021, API2:2023 · typically a *bug*
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T, E · CWE-347, CWE-345, CWE-327, CWE-287 · OWASP A04:2025 (A02:2021), A07:2025 (A07:2021), API2:2023 · typically a *bug*
 - **Tier:** P1 — unverified JWT/alg confusion, critical
 - **Course:**
   - Lab 8 Ch6 (SCHOGGI):
@@ -149,6 +149,12 @@ removes the need to prevent XSS [L09 s.53–59].
     - Catch clauses too broad, falling back to authenticated (fail-open, L06 S06-12).
     - Filters skipped for some paths (`shouldNotFilter`).
   - Outdated JWT libraries with known verification CVEs [added].
+  - [added, draft-ietf-oauth-rfc8725bis] Newer confusion and DoS variants:
+    - a decrypted JWE treated as authenticated although its inner JWS was never verified (JWE/JWS confusion);
+    - `alg` compared case-sensitively against a blocklist while the library matches case-insensitively;
+    - PBES2 `p2c` iteration count or JWE `zip` decompression size not capped (CPU or memory DoS);
+    - JSON serialization accepted where compact serialization is expected (parser differential between verifier and consumer);
+    - deprecated `RSA1_5` key encryption still allowed.
 - **Language hints:**
   - Java:
     - JJWT ≥0.12: `parseSignedClaims` is good; `.unsecured()`/`parseUnsecuredClaims` is bad.
@@ -181,6 +187,7 @@ removes the need to prevent XSS [L09 s.53–59].
   - The algorithm is fixed server-side (one family per key), and `none`/unsigned tokens are rejected.
   - Keys are selected from server-side configuration only.
   - Every verification error → unauthenticated (fail closed, clean 401).
+  - [added] Encrypted tokens are also signature-verified; `p2c` and decompressed size are capped; only the expected serialization is accepted; `RSA1_5` is not allowed.
 - **Verify before reporting:**
   - Library-version defaults (jsonwebtoken ≥9, PyJWT ≥2, JJWT ≥0.12 reject `none` by default).
   - Verification may happen in a gateway (check its config) — then confirm the app does not *also* decode unverified tokens to obtain the identity.
@@ -205,7 +212,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-03 — Token signing secrets and keys are strong, not hard-coded, rotatable
 
-- **Classification:** Kingdom K3 Security Features (weak key / password management) · STRIDE S, T · CWE-321, CWE-798, CWE-326, CWE-521 · OWASP A02:2021, A07:2021 · a *flaw* (key management) or *bug*
+- **Classification:** Kingdom K3 Security Features (weak key / password management) · STRIDE S, T · CWE-321, CWE-798, CWE-326, CWE-521 · OWASP A04:2025 (A02:2021), A07:2025 (A07:2021) · a *flaw* (key management) or *bug*
 - **Tier:** P1 — hard-coded signing secrets grep-able
 - **Course:**
   - Lab 8 Ch7:
@@ -263,7 +270,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-04 — Session ID renewed on authentication and privilege change (no session fixation)
 
-- **Classification:** Kingdom K4 Time and State (re-using session IDs after authentication) · STRIDE S, E · CWE-384 · OWASP A07:2021 · a *bug* (custom login) or misconfiguration
+- **Classification:** Kingdom K4 Time and State (re-using session IDs after authentication) · STRIDE S, E · CWE-384 · OWASP A07:2025 (A07:2021) · a *bug* (custom login) or misconfiguration
 - **Tier:** P1 — session fixation; ASVS 7.2.4 L1
 - **Course:**
   - L03 s.14 K4: "Using the same session ID across authentication boundaries may allow an attacker to hijack authenticated sessions".
@@ -318,7 +325,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-05 — Authentication/authorization state is server-controlled (not trusted from token claims or client storage)
 
-- **Classification:** Kingdom K7 Encapsulation (client-side security state, hidden fields) · STRIDE E, T · CWE-602, CWE-642, CWE-565, CWE-639 · OWASP A01:2021, A04:2021 · typically a *flaw*
+- **Classification:** Kingdom K7 Encapsulation (client-side security state, hidden fields) · STRIDE E, T · CWE-602, CWE-642, CWE-565, CWE-639 · OWASP A01:2025 (A01:2021), A06:2025 (A04:2021) · typically a *flaw*
 - **Tier:** P2 — needs state-source tracing
 - **Course:**
   - L09 s.30 notes:
@@ -368,7 +375,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-06 — Logout and account events invalidate sessions/tokens server-side
 
-- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-459 · OWASP A07:2021 · a *bug* or *flaw*
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-459 · OWASP A07:2025 (A07:2021) · a *bug* or *flaw*
 - **Tier:** P1 — logout invalidation; ASVS 7.4.1 L1
 - **Course:**
   - L08 (v04/v05):
@@ -386,6 +393,9 @@ removes the need to prevent XSS [L09 s.53–59].
   - Client-side cookie sessions (Flask, Rails `cookie_store`, `cookie-session`, ASP.NET auth ticket) that are replayable after logout.
   - Password change/reset, account disable or admin revoke that does not invalidate other sessions and refresh tokens.
   - Logout via GET (AUTHN-12/WEB).
+  - [added, ASVS 5.0 14.3.1 L1] Logout responses without `Clear-Site-Data: "cookies", "storage", "cache"` (or equivalent client cleanup), so tokens and cached pages survive on shared devices.
+  - [added, ASVS 5.0 7.6.1; A07:2025 shared-browser scenario] SSO: logout ends only the local session while the IdP session stays alive, so the next user of the browser is logged in silently; no RP-initiated logout (`end_session_endpoint`) where the requirement calls for it.
+  - [added, ASVS 5.0 10.5.5] OIDC back-channel logout receivers that do not validate the logout token (signature, `iss`, `aud`, `typ` `logout+jwt`, `events` claim, no `nonce`, `sid`/`sub` match) — forged tokens become a forced-logout DoS.
 - **Language hints:**
   - Java/Spring: the `logout()` defaults (`invalidateHttpSession(true)`, `clearAuthentication(true)`) replaced by custom `LogoutHandler`s; `deleteCookies("JSESSIONID", "remember-me")`; Servlet `session.invalidate()`.
   - Node: `req.session.destroy(cb)` / Passport ≥0.6 `req.logout(cb)`; for JWT, a `jti` denylist or token version.
@@ -400,6 +410,7 @@ removes the need to prevent XSS [L09 s.53–59].
   - Logout destroys the server-side session or revokes the token/refresh token, and clears client state.
   - Password change/reset, disable/delete and admin revoke invalidate all other sessions and refresh tokens.
   - Residual validity of stateless access tokens is bounded by a short `exp` (course 1 h) and documented (SESS-13).
+  - [added] Logout sends `Clear-Site-Data` or clears client storage; with SSO, the documented logout scope (local vs IdP) matches the requirement; back-channel logout tokens are fully validated.
 - **Verify before reporting:**
   - Framework default logout handlers.
   - For pure stateless JWT designs, judge together with SESS-10/SESS-13. The course's SPA logout (removeItem only) is acceptable only with short-lived tokens.
@@ -417,7 +428,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-07 — Session cookie attributes: Secure, HttpOnly, SameSite, scope, no persistent expiry
 
-- **Classification:** Kingdom K* Environment (framework/server configuration) · STRIDE I, S · CWE-614, CWE-1004, CWE-1275, CWE-539 · OWASP A05:2021, A07:2021 · misconfiguration (*bug*)
+- **Classification:** Kingdom K* Environment (framework/server configuration) · STRIDE I, S · CWE-614, CWE-1004, CWE-1275, CWE-539 · OWASP A02:2025 (A05:2021), A07:2025 (A07:2021) · misconfiguration (*bug*)
 - **Tier:** P1 — cookie flags, quick config; 3.3.1 L1
 - **Course:**
   - L08 (v05):
@@ -441,7 +452,8 @@ removes the need to prevent XSS [L09 s.53–59].
   - `SameSite=None` or unset: browsers default to Lax, but "not in all browsers" [L08].
   - `Domain=.example.com` (shared with all subdomains) or an overly broad `Path`.
   - `Expires`/`Max-Age` on session cookies (persistent authentication).
-  - The `__Host-` prefix not used where possible [added].
+  - The `__Host-` prefix not used where possible [added]. [added, ASVS 5.0 3.3.1/3.3.3] `__Secure-` is L1 when `__Host-` is not used; `__Host-` is L2.
+  - [added, ASVS 5.0 3.3.4] The session value also exposed outside `Set-Cookie` (echoed in a response body, a JS-readable copy or a meta tag).
 - **Language hints:**
   - Java/Spring:
     - `server.servlet.session.cookie.{secure,http-only,same-site,domain,path,max-age}`.
@@ -474,6 +486,7 @@ removes the need to prevent XSS [L09 s.53–59].
   - Authentication cookies carry `Secure`, `HttpOnly`, `SameSite=Lax` (or `Strict`).
   - They are host-only (no `Domain` unless required) with `Path=/` or narrower.
   - Session cookies have no `Expires`/`Max-Age`. Persistent login exists only as an explicit, bounded remember-me feature (SESS-09).
+  - [added] Session cookies use the `__Host-` prefix (at least `__Secure-`), and the session value is delivered only via `Set-Cookie`.
   - Exception: cookie-authenticated cross-site APIs, where the course says `SameSite=None` (L09 s.55 notes). CSRF defenses and a strict CORS policy (WEB) are then mandatory.
 - **Verify before reporting:**
   - Container defaults: Tomcat sets `HttpOnly` by default and `Secure` automatically for HTTPS requests — check the proxy setup.
@@ -497,7 +510,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-08 — Session IDs and tokens never in URLs, logs or Referer
 
-- **Classification:** Kingdom K* Environment / K5 Error Handling (information leakage) · STRIDE I · CWE-598, CWE-200, CWE-532 · OWASP A07:2021, A04:2021 · a *bug* or misconfiguration
+- **Classification:** Kingdom K* Environment / K5 Error Handling (information leakage) · STRIDE I · CWE-598, CWE-200, CWE-532 · OWASP A07:2025 (A07:2021), A06:2025 (A04:2021) · a *bug* or misconfiguration
 - **Tier:** P2 — tokens in URLs, medium impact
 - **Course:**
   - L04 P2 s.3: session IDs exposed, e.g. "in URL/logs".
@@ -542,7 +555,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-09 — Idle and absolute timeouts; bounded persistent login
 
-- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-539 · OWASP A07:2021 · a *flaw* or misconfiguration
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-539 · OWASP A07:2025 (A07:2021) · a *flaw* or misconfiguration
 - **Tier:** P2 — timeouts; ASVS 7.3 L2
 - **Course:**
   - L04 P2 s.19: "reasonable inactivity timeouts (e.g., 10 minutes)".
@@ -600,7 +613,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-10 — Token claims validated: exp/nbf/iss/aud, token type, short lifetime
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-613, CWE-345, CWE-287, CWE-200 (claims disclosure) · OWASP A07:2021, API2:2023 · typically a *bug*
+- **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-613, CWE-345, CWE-287, CWE-200 (claims disclosure) · OWASP A07:2025 (A07:2021), API2:2023 · typically a *bug*
 - **Tier:** P1 — exp/aud checks disabled, grep-able
 - **Course:**
   - L09 s.22–24: payload `{"iss":"Marketplace","sub":"alice","exp":"1749281266"}`.
@@ -651,7 +664,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-11 — Token transport and browser/client storage
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I, S · CWE-922, CWE-539, CWE-352 (cookie transport without CSRF defense) · OWASP A07:2021, A04:2021 · typically a *flaw* (design choice)
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I, S · CWE-922, CWE-539, CWE-352 (cookie transport without CSRF defense) · OWASP A07:2025 (A07:2021), A06:2025 (A04:2021) · typically a *flaw* (design choice)
 - **Tier:** P2 — storage design trade-off; ASVS L2
 - **Course:**
   - L09 s.53–57, summary s.66 — transport:
@@ -673,6 +686,7 @@ removes the need to prevent XSS [L09 s.53–59].
   - Tokens in URLs (SESS-08).
   - Logout not removing stored tokens; long-lived refresh tokens in JS-readable storage.
   - Mobile apps keeping tokens or passwords in `SharedPreferences`, `UserDefaults`, `AsyncStorage` or plain files.
+  - [added, ASVS 5.0 10.1.1] Browser apps that are OAuth clients holding access and refresh tokens in JS although a backend-for-frontend (BFF) could keep them server-side.
 - **Language hints:**
   - JS/TS: `localStorage`/`sessionStorage` `setItem/getItem`; Angular `HttpInterceptor` adding `Authorization: Bearer …`; axios `defaults.headers.common.Authorization`, `withCredentials: true`; `fetch(..., { credentials: 'include' })`.
   - React Native: `AsyncStorage` vs `react-native-keychain` / `expo-secure-store`.
@@ -682,7 +696,7 @@ removes the need to prevent XSS [L09 s.53–59].
 - **Pass criteria:**
   - **pass:**
     - The SPA sends the token in the `Authorization` header, keeps it in `sessionStorage` (or memory), and removes it on logout (course).
-    - Or [added] an HttpOnly + Secure cookie (BFF pattern) *together with* CSRF protection and a strict CORS allow-list (WEB).
+    - Or [added] an HttpOnly + Secure cookie (BFF pattern) *together with* CSRF protection and a strict CORS allow-list (WEB). ASVS 5.0 10.1.1 (L2) prefers this for OAuth browser clients: access and refresh tokens stay on the server.
     - Mobile clients use platform secure storage.
   - **partial:** `localStorage` (the course's convenience trade-off).
   - **fail:** `localStorage` with long-lived tokens or a known XSS sink; insecure mobile storage.
@@ -704,7 +718,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-12 — Stateless API: header tokens only, no ambient session/basic fallback
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-352 (via ambient credentials), CWE-287 · OWASP A07:2021, API2:2023 · a *flaw* or misconfiguration
+- **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-352 (via ambient credentials), CWE-287 · OWASP A07:2025 (A07:2021), API2:2023 · a *flaw* or misconfiguration
 - **Tier:** P2 — framework session-fallback knowledge needed
 - **Course:**
   - L09 s.7: REST is stateless; "every request carries all information".
@@ -762,7 +776,7 @@ removes the need to prevent XSS [L09 s.53–59].
 
 ### SESS-13 — Revocation, refresh tokens and rotation [added]
 
-- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-294 · OWASP A07:2021, API2:2023 · typically a *flaw*
+- **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-294 · OWASP A07:2025 (A07:2021), API2:2023 · typically a *flaw*
 - **Tier:** P2 — revocation/rotation lifecycle design
 - **Course:**
   - L09 s.30 notes: self-contained tokens have a revocation problem (role changes; "the validity period could be chosen much longer than one hour"). The course solves it with a per-request DB lookup, and deleting a user revokes their tokens (Lab 9 filter).
@@ -779,6 +793,9 @@ removes the need to prevent XSS [L09 s.53–59].
     - not revoked on logout or password change.
   - Long access-token lifetimes because refresh was never implemented.
   - API or personal access tokens that never expire (Laravel Sanctum `expiration => null` default), are stored in plaintext, or have no revoke UI or last-used tracking.
+  - [added] Refresh-token reuse detected but only the reused token rejected (the whole token family must be revoked); no absolute refresh lifetime, so sliding refresh lives forever.
+  - [added, ASVS 5.0 7.5.2/7.4.5] Users cannot list and terminate their active sessions or devices; administrators cannot terminate a user's sessions.
+  - [added, ASVS 5.0 10.3.5 L3; RFC 9449 DPoP, RFC 8705 mTLS] High-value APIs accepting pure bearer tokens where sender-constrained tokens are required; DPoP proofs accepted without checking `htm`, `htu`, `iat`, `jti` replay or the `ath`/`cnf.jkt` binding.
 - **Language hints:**
   - Java/Spring: Spring Authorization Server `TokenSettings.reuseRefreshTokens(false)`, `accessTokenTimeToLive(...)`.
   - Node: custom refresh logic with Redis — check rotation and `jti` reuse detection.
@@ -797,6 +814,7 @@ removes the need to prevent XSS [L09 s.53–59].
     - revoked on logout and password change.
   - Access tokens are short-lived: course 1 h; ≤15 min is common when refresh exists.
   - Long-lived API tokens expire, are hashed at rest, scoped and revocable.
+  - [added] Refresh tokens have an absolute lifetime; users can list and end their sessions and admins can end a user's sessions; where sender-constrained tokens are used, DPoP or mTLS binding is verified on every request.
 - **Verify before reporting:**
   - Purely short-lived tokens plus a per-request user lookup (the course design) can satisfy this check → `pass`/`partial`.
   - IdP-managed refresh (Keycloak etc.) → check the client configuration.

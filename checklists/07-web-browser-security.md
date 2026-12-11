@@ -1,11 +1,11 @@
 ---
 id: WEB
 title: Web Browser Security (CSRF, CORS, Security Headers, HTTPS, Redirects)
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: Any project that serves HTTP responses to browsers or exposes HTTP endpoints callable from browser JavaScript (server-rendered web apps, SPAs and their REST/GraphQL APIs, BFFs, admin consoles).
 course_refs: L03 K7 (s18); L04 P2 s36-38; L04 P3 s17-29, s36, s40-45; L04 App s3-5, s11, s40-47; L08 v01, v04, v05; L09 s11, s36, s43-57, s66; Lab 8 Ch8, Ch9; Lab 9 (Attack 3); Exam Q4d, Q4e
-standards: OWASP A01:2021, A05:2021, A02:2021; OWASP ASVS 4.0.3 V4.2.2 (CSRF), V3.4.3 (SameSite), V5.1.5 (redirects), V8.2.1 (anti-caching), V9.1 (HTTPS), V14.4 (security headers), V14.5.3 (CORS); CWE-352, CWE-942, CWE-346, CWE-601, CWE-1021, CWE-319, CWE-693, CWE-1275, CWE-650
+standards: OWASP A01:2025 Broken Access Control (A01:2021; CSRF and open redirect), A02:2025 Security Misconfiguration (A05:2021), A04:2025 Cryptographic Failures (A02:2021), A03:2025 Software Supply Chain Failures, A08:2025 Software or Data Integrity Failures (A08:2021); OWASP ASVS 5.0 V3 (Web Frontend Security: 3.3 cookies, 3.4 headers, 3.5 CSRF and origin separation, 3.6 SRI, 3.7 redirects), V4 (API and Web Service: 4.1 HTTP, 4.2 message parsing, 4.4 WebSocket), V14.2/V14.3 (caching, client-side data); CWE-352, CWE-942, CWE-346, CWE-601, CWE-1021, CWE-319, CWE-693, CWE-1275, CWE-650, CWE-1385, CWE-22, CWE-349, CWE-829, CWE-353, CWE-444
 ---
 
 # Web Browser Security (CSRF, CORS, Security Headers, HTTPS, Redirects)
@@ -32,15 +32,15 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
    Note framework defaults; see `reference/languages/<lang>.md#csrf--cors--security-headers`.
 4. **Check SameSite** on session and auth cookies. SESS owns the other flags.
-5. **Grep redirect and forward sinks, and `postMessage` listeners.** Trace their parameters.
-6. **Check HTTP listeners, the HTTP→HTTPS redirect and hard-coded `http://` URLs.** TLS protocol and cipher settings belong to CRYPTO.
+5. **Grep redirect and forward sinks, `postMessage` listeners, WebSocket handshakes and client-side `fetch`/`axios` path building.** Trace their parameters (WEB-09/10, WEB-17, WEB-18, WEB-19).
+6. **Check HTTP listeners, the HTTP→HTTPS redirect and hard-coded `http://` URLs.** TLS protocol and cipher settings belong to CRYPTO. Then check proxy, cache and CDN config for Host/forwarded-header trust and cache keys (WEB-15, WEB-20, WEB-23), cross-origin isolation headers (WEB-21) and third-party script includes (WEB-22).
 7. **Decide each check.** If a control is plausibly set outside the repository (ingress or CDN not in the repo), mark it `not_verified` with a note instead of `fail`. Evidence = file:line of the config or handler, plus the auth transport you determined in step 1.
 
 ## Checks
 
 ### WEB-01 — CSRF protection disabled or missing where authentication is ambient
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T, E · CWE-352 · OWASP A01:2021 · typically a *flaw* (control missing by design) or a *bug* (disabled by config)
+- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T, E · CWE-352 · OWASP A01:2025 (A01:2021) · typically a *flaw* (control missing by design) or a *bug* (disabled by config)
 - **Tier:** P1 — CSRF disabled; CWE #3, ASVS L1
 - **Course:**
   - L03 s18 (K7): CSRF "allows an attacker to make arbitrary HTTP requests in another user's authenticated web session unless this [is] explicitly prevented (e.g., by using a user-specific secret / token)".
@@ -97,7 +97,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-02 — CORS reflects arbitrary Origin (or null) together with credentials
 
-- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE I, S, T · CWE-942, CWE-346 · OWASP A05:2021, A01:2021 · typically a *bug* (configuration)
+- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE I, S, T · CWE-942, CWE-346 · OWASP A02:2025 (A05:2021), A01:2025 (A01:2021) · typically a *bug* (configuration)
 - **Tier:** P1 — reflected CORS with credentials; L1
 - **Course:**
   - Lab 8 Ch9 (SCHOGGI): `/api/account` echoed any `Origin` into `Access-Control-Allow-Origin` with `Access-Control-Allow-Credentials: true`. `attack-cors.html` used `fetch(…, {credentials:"include"})` and read the victim's profile including the credit card. "Reflecting the origin is equivalent to `*` but still allowing credentials". Removing the headers made the browser report "CORS blocked", proving that the headers were the vulnerability.
@@ -140,7 +140,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-03 — State-changing actions reachable via GET (or via any HTTP method)
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE T, S · CWE-650, CWE-352 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K7 Encapsulation · STRIDE T, S · CWE-650, CWE-352 · OWASP A01:2025 (A01:2021) · typically a *bug*
 - **Tier:** P1 — GET state changes; ASVS 3.5.3 L1
 - **Course:**
   - L08 v05: "both the CSRF protection of Spring Security and SameSite=lax won't protect GET requests from CSRF attacks → make sure that GET requests are never used for state-changing actions!". Logout must also be a POST.
@@ -185,7 +185,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-04 — JSON/API CSRF via simple requests (Content-Type not enforced)
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-352 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-352 · OWASP A01:2025 (A01:2021) · typically a *bug*
 - **Tier:** P2 — content-type parsing knowledge needed
 - **Course:**
   - Lab 8 Ch8 (SCHOGGI). The session cookie had `SameSite=None`, there was no CSRF token, and the API **ignored the request Content-Type**. `attack.html` sent `fetch(url, {method:"POST", credentials:"include", headers:{"Content-Type":"text/plain"}, body: JSON.stringify(data)})` and ordered 42 cakes. `text/plain` makes it a CORS "simple request", so there is no preflight. Fixes: SameSite Lax/Strict, a CSRF token, rejecting non-`application/json`, and/or validating Origin/Referer.
@@ -222,7 +222,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-05 — CSRF token implementation flaws and exemptions
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-352, CWE-330 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-352, CWE-330 · OWASP A01:2025 (A01:2021) · typically a *bug*
 - **Tier:** P2 — token implementation details
 - **Course:**
   - L04 P3 s28: the token must be user-specific, "random and long enough" to be unpredictable, stored in the session, included in every subsequent request and compared on the server. Common flaws: the token is not session-bound, is predictable or short, is not compared on the server, or is checked only on some requests (only POST, only after login).
@@ -261,7 +261,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-06 — SameSite attribute missing or None on session/auth cookies
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-1275, CWE-352 · OWASP A01:2021 · typically a *bug* (configuration)
+- **Classification:** Kingdom K7 Encapsulation · STRIDE S, T · CWE-1275, CWE-352 · OWASP A01:2025 (A01:2021) · typically a *bug* (configuration)
 - **Tier:** P2 — SameSite; ASVS 3.3.2 L2
 - **Course:**
   - L04 P3 s29: `None` (all cross-site requests), `Lax` (only cross-site GET), `Strict` (never). Second line of defense only.
@@ -302,7 +302,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-07 — Over-broad CORS policy (wildcard, weak origin matching, excessive scope)
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I, T · CWE-942, CWE-346 · OWASP A05:2021 · typically a *bug* (configuration)
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I, T · CWE-942, CWE-346 · OWASP A02:2025 (A05:2021) · typically a *bug* (configuration)
 - **Tier:** P2 — over-broad CORS, lower impact
 - **Course:**
   - L09 s50-52: the v07 and Lab 9 code shipped `config.setAllowedOrigins(Arrays.asList("*"))`, `setAllowedHeaders("*")` and methods `OPTIONS, GET, POST, DELETE` on `/rest/**`. "With CORS, cross-origin requests work – but at the same time, CSRF attacks are now possible". Fix: allow only the SPA origin (`https://localhost:8081`), which "renders CSRF almost impossible".
@@ -346,7 +346,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-08 — HTTPS not enforced (HTTP listener without redirect, http:// endpoints)
 
-- **Classification:** Kingdom K* Environment (insecure transport) · STRIDE I, T · CWE-319, CWE-523 · OWASP A02:2021, A05:2021 · typically a *flaw* (configuration)
+- **Classification:** Kingdom K* Environment (insecure transport) · STRIDE I, T · CWE-319, CWE-523 · OWASP A04:2025 (A02:2021), A02:2025 (A05:2021) · typically a *flaw* (configuration)
 - **Tier:** P2 — often at infrastructure, needs context
 - **Course:**
   - L04 App s3-4, s11: HTTPS whenever sensitive data is transmitted or protected areas are accessed. The same resources "must not be reachable via http://"; otherwise the attacker sends an HTTP login link.
@@ -363,6 +363,8 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - Behind a TLS-terminating proxy:
     - forwarded headers not trusted, giving redirect loops or wrong `isSecure()`;
     - or `X-Forwarded-Proto` trusted from any client `[added]`.
+  - `[added, ASVS 5.0 4.1.2 L2]` API routes covered by a global HTTP→HTTPS redirect middleware instead of failing on HTTP (matches the course: no redirect for APIs).
+  - `[added, ASVS 5.0 4.4.1 L1]` WebSocket endpoints reachable via `ws://` (handshake security → WEB-18).
 - **Language hints:**
   - Spring: `.redirectToHttps(withDefaults())` (Security ≥6.4) / `requiresChannel(c -> c.anyRequest().requiresSecure())`, `server.forward-headers-strategy=native|framework`.
   - Jakarta EE `web.xml`: `<transport-guarantee>CONFIDENTIAL</transport-guarantee>`.
@@ -374,7 +376,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - Laravel: `URL::forceScheme('https')` + a proxy redirect, `TrustProxies`.
   - nginx: `listen 80; return 301 https://$host$request_uri;`.
   - Kubernetes Ingress: `nginx.ingress.kubernetes.io/ssl-redirect: "true"`.
-- **Pass criteria:** Browser-facing content is served only over HTTPS. HTTP endpoints only redirect (web) or do not exist (API). No sensitive URL in code or config uses `http://`.
+- **Pass criteria:** Browser-facing content is served only over HTTPS. HTTP endpoints only redirect (web) or do not exist or fail (API, no transparent redirect). WebSockets use `wss://` only. No sensitive URL in code or config uses `http://`.
 - **Verify before reporting:**
   - TLS termination and redirects are often in an ingress, load balancer or CDN outside the repository. Search manifests, Helm charts and Terraform. If none are present → not_verified.
   - `localhost` and dev profiles, Docker-internal service-to-service HTTP inside a private network, and health or metrics ports not exposed publicly → not findings (internal plain HTTP may be noted for CRYPTO/DESIGN).
@@ -395,7 +397,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-09 — Open redirects (unvalidated redirect targets)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S · CWE-601 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S · CWE-601 · OWASP A01:2025 (A01:2021) · typically a *bug*
 - **Tier:** P2 — open redirect; ASVS 3.7.2 L2
 - **Course:**
   - L04 App s40-47: a redirect target from an unvalidated parameter sends users to an attacker's server (phishing, using the trusted domain in the link). Examples: `gotopartner?url=www.partnershop.com` → `url=www.evil.com`; Hacking-Lab's login `originalURL` replaced with `http://www.zhaw.ch`.
@@ -442,7 +444,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-10 — Unvalidated forwards to internal resources
 
-- **Classification:** Kingdom K1 Input Validation and Representation / K3 Security Features (missing access control) · STRIDE E, I · CWE-601, CWE-285 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation / K3 Security Features (missing access control) · STRIDE E, I · CWE-601, CWE-285 · OWASP A01:2025 (A01:2021) · typically a *bug*
 - **Tier:** P3 — rare, servlet-dispatch specific
 - **Course:**
   - L04 App s40-42: a forward goes to another resource of the same application, e.g. `authentication_check?onsuccess=profile.jsp` → `onsuccess=admin.jsp` gives access to the admin page after authentication.
@@ -472,7 +474,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-11 — HSTS (Strict-Transport-Security) missing or disabled
 
-- **Classification:** Kingdom K* Environment · STRIDE I, T · CWE-319, CWE-523 · OWASP A05:2021, A02:2021 · typically a *flaw* (configuration) `[added]`
+- **Classification:** Kingdom K* Environment · STRIDE I, T · CWE-319, CWE-523 · OWASP A02:2025 (A05:2021), A04:2025 (A02:2021) · typically a *flaw* (configuration) `[added]`
 - **Tier:** P2 — header config, low direct exploitability
 - **Course:**
   - `[added]` The course covers HTTPS-only access and HTTP→HTTPS redirects (L04 App s11; L08 v01). It does not cover the HSTS header itself (L08 extract: "not covered").
@@ -483,6 +485,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - Frameworks without a default and no configuration: Django `SECURE_HSTS_SECONDS` (default 0), Express without helmet, ASP.NET without `app.UseHsts()` (templates enable it only outside Development), Flask without Talisman, Laravel, Go, PHP.
   - A small `max-age` (< 1 year for production).
   - `includeSubDomains` missing where all subdomains are HTTPS.
+  - `[added, ASVS 5.0 3.4.1 L1, 3.7.4 L3]` HSTS sent only on some responses (only on HTML routes, not on API or error responses); `preload` absent where L3 assurance is required.
   - nginx `add_header` without `always`, or overridden in `location` blocks (`add_header` is not inherited once a block defines its own) `[added]`.
 - **Language hints:**
   - Spring Security: `httpStrictTransportSecurity(h -> h.maxAgeInSeconds(31536000).includeSubDomains(true))`.
@@ -492,7 +495,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - ASP.NET Core: `app.UseHsts()` / `AddHsts(o => o.MaxAge = …)`.
   - Rails: `config.force_ssl = true` (adds HSTS; `ssl_options: { hsts: { subdomains: true } }`).
   - nginx: `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`.
-- **Pass criteria:** HTTPS responses carry `Strict-Transport-Security` with `max-age` ≥ 31536000 for production (shorter only during a staged rollout), set by the framework or the edge.
+- **Pass criteria:** All HTTPS responses carry `Strict-Transport-Security` with `max-age` ≥ 31536000 for production (shorter only during a staged rollout), set by the framework or the edge. `[added]` ASVS 5.0: `includeSubDomains` at L2, preload-list submission at L3.
 - **Verify before reporting:**
   - Set at the CDN, load balancer or ingress outside the repository → not_verified, unless the infrastructure config is in the repository.
   - Development and localhost profiles → na.
@@ -506,7 +509,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-12 — Clickjacking protection (frame-ancestors / X-Frame-Options)
 
-- **Classification:** Kingdom K* Environment · STRIDE T, S · CWE-1021 · OWASP A05:2021 · typically a *flaw* (configuration) `[added]`
+- **Classification:** Kingdom K* Environment · STRIDE T, S · CWE-1021 · OWASP A02:2025 (A05:2021) · typically a *flaw* (configuration) `[added]`
 - **Tier:** P2 — frame-ancestors; ASVS 3.4.6 L2
 - **Course:** `[added]` Clickjacking is explicitly not covered (L04 extract: "not covered as named classes"; L08 extract: X-Frame-Options not covered). It belongs to the course's theme that browsers' standard features can be abused, as with CSRF (L04 P3 s18).
 - **Applies when:** The application serves HTML pages with authenticated or state-changing UI (buttons, forms, OAuth consent, settings).
@@ -542,7 +545,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-13 — Content-Security-Policy header missing, report-only, or not applied to all HTML responses
 
-- **Classification:** Kingdom K* Environment · STRIDE T, I · CWE-693, CWE-1021 · OWASP A05:2021 · typically a *flaw* (missing hardening)
+- **Classification:** Kingdom K* Environment · STRIDE T, I · CWE-693, CWE-1021 · OWASP A02:2025 (A05:2021) · typically a *flaw* (missing hardening)
 - **Tier:** P2 — CSP presence; ASVS 3.4.3 L2
 - **Course:**
   - L04 P2 s37-38: CSP header `Content-Security-Policy` "specifies allowed locations for content", mainly against XSS. Examples: `default-src 'self'`, `… img-src *; media-src …; script-src scripts.supersecure.com`. It can be set via Apache `Header`.
@@ -559,6 +562,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - `default-src *` / `'unsafe-inline'`.
   - Missing `object-src 'none'`, `base-uri`, `form-action` and `frame-ancestors`.
   - nginx `add_header` inheritance pitfalls `[added]`.
+  - `[added, ASVS 5.0 3.4.7 L3]` No violation reporting (`report-to` with `Reporting-Endpoints`, or legacy `report-uri`), so a rollout or a regression goes unnoticed.
 - **Language hints:**
   - Spring Security: `headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(…)))`.
   - helmet: `contentSecurityPolicy` (default on).
@@ -569,7 +573,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - ASP.NET: middleware `context.Response.Headers.ContentSecurityPolicy` / NWebsec.
   - Next.js: `headers()` in `next.config.js` / middleware.
   - Hosting: `_headers`, `vercel.json`, `firebase.json`, CloudFront response-headers policy.
-- **Pass criteria:** An enforced CSP is present on every HTML response (including error pages and the SPA shell), with at least a restrictive `default-src`/`script-src`, `object-src 'none'`, `base-uri 'self'|'none'` and `frame-ancestors`. Script-src strength is per XSS-15.
+- **Pass criteria:** An enforced CSP is present on every HTML response (including error pages and the SPA shell), with at least a restrictive `default-src`/`script-src`, `object-src 'none'`, `base-uri 'self'|'none'` and `frame-ancestors`. Script-src strength is per XSS-15. `[added]` ASVS 5.0 3.4.3 names `object-src 'none'` and `base-uri 'none'` as the minimum; at L3 a reporting endpoint is configured (3.4.7).
 - **Verify before reporting:**
   - Edge or hosting config outside the repository → not_verified.
   - JSON-only APIs: CSP is optional (a minimal `default-src 'none'; frame-ancestors 'none'` is a bonus).
@@ -583,7 +587,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-14 — X-Content-Type-Options: nosniff missing
 
-- **Classification:** Kingdom K* Environment · STRIDE T · CWE-693, CWE-430 · OWASP A05:2021 · typically a *flaw* (configuration)
+- **Classification:** Kingdom K* Environment · STRIDE T · CWE-693, CWE-430 · OWASP A02:2025 (A05:2021) · typically a *flaw* (configuration)
 - **Tier:** P2 — nosniff; ASVS 3.4.4 L2
 - **Course:** Lab 8 Ch1: the fix is the correct `application/json` type. The lab extract adds `X-Content-Type-Options: nosniff` `[added]` and lists leaving it off as an insufficient fix. Content-Type correctness itself is XSS-11.
 - **Applies when:** The application serves user-influenced content (API data, uploads, text) to browsers.
@@ -607,7 +611,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-15 — Cache-Control for authenticated/sensitive responses
 
-- **Classification:** Kingdom K* Environment / K7 Encapsulation (data leaking between users) · STRIDE I · CWE-524, CWE-525 · OWASP A04:2021, A05:2021 · typically a *flaw* `[added]`
+- **Classification:** Kingdom K* Environment / K7 Encapsulation (data leaking between users) · STRIDE I · CWE-524, CWE-525 · OWASP A06:2025 (A04:2021), A02:2025 (A05:2021) · typically a *flaw* `[added]`
 - **Tier:** P2 — cache headers and deception, config knowledge
 - **Course:** `[added]` Not covered explicitly. It belongs to the appendix theme "Sensitive Data Exposure" (L04 App s3) and K7 "one user of a web application cannot access the data of another current user" (L03 s18).
 - **Applies when:** The application returns personal or sensitive data (account pages, purchases, admin views, API responses with PII) to browsers, possibly through proxies or a CDN.
@@ -615,7 +619,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - Authenticated responses without `Cache-Control: no-store` (or at least `private`).
   - Explicit `Cache-Control: public` / `max-age` / `s-maxage` on user-specific routes.
   - Server-side page caching keyed only by URL for authenticated views (Django `@cache_page` without `Vary: Cookie`, reverse-proxy or CDN cache rules for `/api/*`, `/account/*`, Next.js ISR or `getStaticProps` for user data).
-  - Web cache deception: path-confusion URLs such as `/account/profile.css` served dynamically but cached by extension rules `[added]`.
+  - Web cache deception: path-confusion URLs such as `/account/profile.css` served dynamically but cached by extension rules `[added]`. Cache *poisoning* via unkeyed headers → WEB-20.
   - Spring Security's default cache headers disabled or overridden (`headers(h -> h.cacheControl(c -> c.disable()))`, `ResponseEntity.ok().cacheControl(CacheControl.maxAge(…))` on private data).
 - **Language hints:**
   - Spring Security: default `Cache-Control: no-cache, no-store, max-age=0, must-revalidate`.
@@ -639,7 +643,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-16 — Referrer leakage and secrets in URLs
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-598, CWE-200 · OWASP A04:2021, A05:2021 · typically a *flaw* `[added]` (partially course)
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-598, CWE-200 · OWASP A06:2025 (A04:2021), A02:2025 (A05:2021) · typically a *flaw* `[added]` (partially course)
 - **Tier:** P2 — Referrer-Policy; ASVS 3.4.5 L2
 - **Course:**
   - L08 v04: "GET should never be used for login requests as this includes the credentials in URL parameters — shoulder surfing, servers often log requested URLs, send URL to others".
@@ -671,7 +675,7 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 
 ### WEB-17 — postMessage / cross-window messaging without origin validation
 
-- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE S, I, T · CWE-346, CWE-345 · OWASP A01:2021 · typically a *bug* `[added]`
+- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE S, I, T · CWE-346, CWE-345 · OWASP A01:2025 (A01:2021) · typically a *bug* `[added]`
 - **Tier:** P2 — postMessage origin; ASVS 3.5.5 L2
 - **Course:**
   - `[added]` Not covered. It extends the course's origin model (L09 s45: origin = protocol + host + port) and its DOM-XSS source analysis (L04 P2 s39-47).
@@ -694,6 +698,170 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
   - Token handoff with `'*'`, or a handler performing authenticated actions: likelihood Medium, impact High → High.
   - Otherwise Low/Medium.
 - **Fix constraints (for remediation tasks):** Collect all legitimate partner origins (iframes, popups, environments) into configuration. Regression test: dispatch a `MessageEvent` with a foreign origin and assert that it is ignored.
+
+### WEB-18 — WebSocket handshake: Origin validation and authentication (CSWSH)
+
+- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE S, I, T · CWE-1385, CWE-352 · OWASP A01:2025 (A01:2021) · typically a *bug* (configuration) `[added]`
+- **Tier:** P2 — grep-able and high impact, but conditional; ASVS 5.0 4.4.2-4.4.4 L2
+- **Course:** `[added]` Not covered. It applies the course's CSRF reasoning (browsers attach cookies to cross-site requests, L04 P3 s18) and origin model (L09 s45) to WebSockets: the handshake is a GET that carries cookies, and the same-origin policy and CORS do **not** restrict it.
+- **Applies when:** The application accepts WebSocket (or Socket.IO/SignalR/STOMP over WebSocket) connections from browsers.
+- **Look for:**
+  - Any-origin acceptance (see Language hints): an origin check that returns `true`, wildcard allowed origins, or no check at all.
+  - Cookie-authenticated handshakes without an Origin allowlist or a CSRF-like token: a cross-site page can open the socket as the victim and read the replies (cross-site WebSocket hijacking).
+  - Weak origin matching (`includes`, `endsWith`, unanchored regexes) — as in WEB-07.
+  - Authentication only at connect time, so revoked or logged-out sessions keep their sockets; tokens in the WebSocket URL (→ SESS-08).
+  - Messages trusting `userId`/`room` from the payload (→ AUTHZ-09); no frame-size or message-rate limits (→ VAL-05/VAL-15); `ws://` (→ WEB-08).
+- **Language hints:**
+  - Java/Spring: `registry.addEndpoint(...).setAllowedOrigins("*")`/`setAllowedOriginPatterns("*")`; STOMP without `ChannelInterceptor` authorization.
+  - Node: `ws` `new WebSocketServer({...})` without `verifyClient` or an `upgrade` handler checking `req.headers.origin`; Socket.IO `cors: { origin: '*' }` or `origin: true` with `credentials: true`.
+  - Python: Django Channels without `AllowedHostsOriginValidator`/`OriginValidator`; FastAPI/Starlette `websocket` routes without an Origin check.
+  - PHP: Ratchet `OriginCheck` missing; Laravel Reverb `allowed_origins => ['*']`.
+  - Go: gorilla/websocket `Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}`; nhooyr/coder `websocket.AcceptOptions{InsecureSkipVerify: true}` or `OriginPatterns: []string{"*"}`.
+  - C#: `UseWebSockets` without `WebSocketOptions.AllowedOrigins`; SignalR CORS `SetIsOriginAllowed(_ => true).AllowCredentials()`.
+  - Ruby: Action Cable `config.action_cable.disable_request_forgery_protection = true` or `allowed_request_origins = /.*/`.
+  - Elixir/Phoenix: `check_origin: false`.
+- **Pass criteria:** The handshake checks `Origin` against an exact allowlist **and** authenticates the user via the session or a short-lived, single-use ticket bound to the HTTPS session. Every message action is authorized server-side, connections end when the session ends, and only `wss://` is offered.
+- **Verify before reporting:**
+  - Header-token-only sockets (token sent in the first message, no cookies) are not CSWSH-exposed → lower; check token handling instead.
+  - Public, unauthenticated, read-only feeds → Low/na.
+  - Library defaults: Django Channels and Action Cable check origins only when the validator or setting is in place; gorilla's default `CheckOrigin` rejects cross-origin requests when left `nil`.
+- **Secure pattern:** `CheckOrigin: func(r) bool { return allowed[r.Header.Get("Origin")] }` (exact allowlist from configuration) plus session authentication in the upgrade handler, per-message authorization and disconnect on logout.
+- **Insufficient fixes / anti-patterns:** Relying on CORS (it does not apply to WebSockets). SameSite alone (same-site sibling subdomains still connect). Checking the Origin only for some endpoints.
+- **Rating hints:** Cookie-authenticated socket without Origin check that returns private data or accepts actions: likelihood Medium-High (victim visits a page), impact High → High. Read-only public data: Low.
+- **Fix constraints (for remediation tasks):** Collect all legitimate front-end origins per environment (production, staging, localhost for development). Regression test: a handshake with `Origin: https://evil.example` and a valid session cookie is rejected (403); an allowed origin connects.
+
+### WEB-19 — Client-side path traversal in browser API calls (CSPT)
+
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-22, CWE-352 (CSPT2CSRF) · OWASP A01:2025 (A01:2021) · typically a *bug* `[added]`
+- **Tier:** P2 — needs client-side flow tracing; a newer attack class
+- **Course:** `[added]` Not covered. It combines the course's DOM-source analysis (L04 P2 s39-47) and CSRF model (L04 P3 s18): a request that the app itself sends, with its own token, can be re-routed to another endpoint (Doyensec CSPT2CSRF, 2024; ASVS 5.0 1.2.2 L1).
+- **Applies when:** Browser code (SPA, server-rendered JS) builds API request paths from route parameters, query strings, the hash, or stored data.
+- **Look for:**
+  - Dynamic path segments without `encodeURIComponent` or ID validation: `` fetch(`/api/items/${id}`) ``, `axios.post('/api/users/' + id + '/role')`, `` this.http.get(`/api/docs/${this.route.snapshot.params.id}`) ``.
+  - Routers or helpers that decode parameters (`..%2f` → `../`), and IDs taken from other users' content (stored CSPT).
+  - Requests that carry ambient or interceptor-added credentials (`credentials: 'include'`, bearer or CSRF-header interceptors): re-routing them is a CSRF that the token defense does not stop.
+  - Responses of such requests rendered as HTML or used for navigation (→ XSS-06/08).
+- **Language hints:**
+  - JS/TS: template literals or `+` concatenation in `fetch`, `axios`, Angular `HttpClient`, `ky`, `$.ajax` URLs; React Router `useParams()`, Vue `route.params`, `URLSearchParams.get(...)`, `location.hash` as segment sources.
+- **Pass criteria:** Every dynamic path segment is encoded with `encodeURIComponent` or validated against a strict ID pattern (`^[0-9a-f-]{36}$`, `^\d+$`) before the URL is built.
+- **Verify before reporting:**
+  - The value is attacker-influenced (link parameter, stored content of another user), not a server-provided constant.
+  - A re-routed request reaches an endpoint with a useful effect (state change, data in a sink) using the victim's credentials.
+  - Server-side path traversal is FILE-01/02.
+- **Secure pattern:** A small URL-builder helper that encodes every segment (`` `/api/items/${encodeURIComponent(id)}` ``) and validates IDs against their format; no raw concatenation of user-influenced values into paths.
+- **Insufficient fixes / anti-patterns:** Stripping only `../` (bypassed with `..%2f`, `%2e%2e/`, `..\`). Encoding on the server only. Relying on the CSRF token (the attacker reuses the app's own request).
+- **Rating hints:** Re-routing to a state-changing endpoint (CSPT2CSRF) or into an HTML sink: likelihood Medium (victim follows a link), impact Medium-High → Medium/High. Read-only re-routing without a sink: Low.
+- **Fix constraints (for remediation tasks):** Keep existing route and URL formats; encoding must not double-encode values that are already encoded. Regression test: navigating to a route with `id=..%2f..%2fadmin%2fdelete` issues a request whose path stays under the intended resource.
+
+### WEB-20 — Host/forwarded headers in generated URLs; unkeyed inputs in cached responses
+
+- **Classification:** Kingdom K1 Input Validation and Representation / K* Environment · STRIDE S, T, I · CWE-20, CWE-349, CWE-601, CWE-640 · OWASP A02:2025 (A05:2021), A01:2025 (A01:2021) · typically a *flaw* (trust configuration) `[added]`
+- **Tier:** P2 — needs proxy and cache configuration knowledge
+- **Course:** `[added]` Not covered as a class. The course's rule "never trust anything the client controls" and its spoofable-header lessons (L03 s11; Lab 8 Ch4) apply to `Host` and `X-Forwarded-*`. Reset links built from `Host` are in AUTHN-06 (ASVS 5.0 4.1.3 L2, 14.2.5 L3).
+- **Applies when:** The application builds absolute URLs from request data, runs behind proxies, or its responses pass through a shared cache (CDN, Varnish, nginx `proxy_cache`, framework page cache).
+- **Look for:**
+  - Absolute URLs built from `Host`, `X-Forwarded-Host/Proto/Prefix`, `X-Original-URL` and used in e-mails, redirects, `<script src>`, canonical links, OAuth redirect URIs or generated links (see Language hints).
+  - Over-broad host and proxy trust: wildcard allowed hosts, "trust every proxy" settings, forwarded-header strategies without proxy stripping.
+  - Cache keys that omit headers or parameters that change the response (web cache poisoning): responses varying on `X-Forwarded-Host`, `Accept-Language`, a cookie or an unkeyed query parameter without `Vary` or key configuration.
+  - `Cache-Control: public` on responses that reflect request headers.
+- **Language hints:**
+  - Java/Spring: `ServletUriComponentsBuilder.fromCurrentRequest()`, `request.getRequestURL()`, `server.forward-headers-strategy=framework` without proxy stripping.
+  - Node: `req.get('host')`, `req.headers['x-forwarded-host']`, `app.set('trust proxy', true)`.
+  - Python: Django `request.build_absolute_uri()`, `ALLOWED_HOSTS = ['*']`, `USE_X_FORWARDED_HOST = True`; Flask `url_for(..., _external=True)` without `SERVER_NAME`, `ProxyFix(x_host=…)` with too many hops.
+  - PHP/Laravel: `$_SERVER['HTTP_HOST']`, `url()`/`route()` without `APP_URL`/`URL::forceRootUrl`, `TrustProxies` with `$proxies = '*'`, no `TrustHosts`.
+  - Go: `r.Host` in links.
+  - C#: `Request.Host` in links; `ForwardedHeadersOptions` with cleared `KnownProxies`/`KnownNetworks`; no `AllowedHosts`.
+  - Ruby: `request.host`/`*_url` helpers without `default_url_options[:host]`; `config.hosts.clear`.
+  - Proxies/CDN: nginx `proxy_cache_key` without the varying header; CDN cache policies that ignore headers the origin varies on.
+- **Pass criteria:** Absolute URLs come from a configured base URL; `Host` is validated against an allowlist; forwarded headers are trusted only from known proxies that overwrite them; every cached response is keyed on, or `Vary`s on, every input that changes it.
+- **Verify before reporting:**
+  - The value is really attacker-controlled at the app (a proxy in the repo may overwrite `Host`).
+  - The generated URL reaches a victim (e-mail, cached page, redirect) rather than only the requester's own response.
+  - CDN configuration outside the repo → not_verified.
+- **Secure pattern:** `APP_BASE_URL` from configuration for all absolute links; `ALLOWED_HOSTS`/`AllowedHosts`/`config.hosts` set; trusted-proxy lists by address; cache keys and `Vary` aligned with what the response depends on.
+- **Insufficient fixes / anti-patterns:** Validating `Host` but still trusting `X-Forwarded-Host`. Adding `Vary: *` (disables caching instead of fixing keys). Fixing only the password-reset link while other mails still use the request host.
+- **Rating hints:** Poisoned reset or magic links → account takeover (likelihood Medium, impact High → High). Cache poisoning of a script or page served to all users → High. A host-derived canonical link only → Low.
+- **Fix constraints (for remediation tasks):** Multi-domain or white-label setups need a host allowlist mapped to base URLs, not a single constant. Regression tests: a request with `Host: evil.example` or `X-Forwarded-Host: evil.example` yields links with the configured host; responses that vary on a header are not served from cache to a request without it.
+
+### WEB-21 — Cross-origin isolation: COOP, CORP, Fetch Metadata, XSSI
+
+- **Classification:** Kingdom K7 Encapsulation (origin boundary) · STRIDE I · CWE-346, CWE-693, CWE-200 (XS-Leaks) · OWASP A02:2025 (A05:2021) · typically a *flaw* (missing hardening) `[added]`
+- **Tier:** P3 — defense in depth; ASVS 5.0 L3 (3.4.8, 3.5.6-3.5.8), separate hostnames at L2 (3.5.4)
+- **Course:** `[added]` Not covered. It extends the course's same-origin-policy model (L09 s45-49) to window references, subresource loads and script inclusion.
+- **Applies when:** The application serves authenticated HTML documents or authenticated subresources (JSON, images, PDFs, generated JS) to browsers.
+- **Look for:**
+  - Sensitive documents without `Cross-Origin-Opener-Policy: same-origin` (or `same-origin-allow-popups` where OAuth or payment popups need `window.opener`).
+  - Authenticated subresources without `Cross-Origin-Resource-Policy: same-origin` and without a Fetch-Metadata policy that rejects `Sec-Fetch-Site: cross-site` for non-navigation requests.
+  - User data in generated JavaScript (`/config.js`, `var user = {…}`) or JSONP endpoints, which any site can include with `<script src>` (XSSI).
+  - Separate applications (admin, user-generated content, docs) on one hostname, sharing cookies and DOM with the main app.
+  - XS-Leak oracles (status-dependent responses, frame counting) — record as a note only.
+- **Language hints:**
+  - helmet: `crossOriginOpenerPolicy`, `crossOriginResourcePolicy` (on by default in recent versions).
+  - Spring Security: `headers(h -> h.crossOriginOpenerPolicy(...).crossOriginResourcePolicy(...))`.
+  - Django: `SECURE_CROSS_ORIGIN_OPENER_POLICY` (default `same-origin`).
+  - ASP.NET Core, Flask, Laravel, Go, PHP: none by default → middleware or edge.
+  - Fetch Metadata: middleware reading `Sec-Fetch-Site`/`Sec-Fetch-Mode`/`Sec-Fetch-Dest`; Go ≥1.25 `http.CrossOriginProtection` (state-changing requests).
+  - JSONP: `res.jsonp(...)`, `callback=` parameters, Spring `MappingJackson2JsonView` JSONP support.
+- **Pass criteria:** Authenticated documents send COOP; authenticated subresources are protected by CORP `same-origin` or a Fetch-Metadata resource-isolation policy; no authenticated data is served as script or JSONP; separate applications live on separate hostnames.
+- **Verify before reporting:**
+  - Public resources meant for embedding (images, widgets, public APIs) need `cross-origin` CORP or none.
+  - Headers set at the edge outside the repo → not_verified.
+  - XSSI matters only when the script contains user-specific data and is served with cookies.
+- **Secure pattern:** `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` on authenticated responses, a Fetch-Metadata middleware (allow same-origin, same-site and top-level navigations; reject other cross-site requests), and user data delivered only as JSON via `fetch`.
+- **Insufficient fixes / anti-patterns:** Setting COOP/CORP only on the login page. Relying on CORS (it governs reading responses, not including scripts or opening windows). JSONP "protected" by a callback-name filter.
+- **Rating hints:** XSSI of user data or a JSONP endpoint with cookies: likelihood Medium, impact Medium-High → Medium. Missing COOP/CORP alone: Low (hardening).
+- **Fix constraints (for remediation tasks):** COOP `same-origin` breaks popup flows that rely on `window.opener` (OAuth, payment) → use `same-origin-allow-popups` there; CORP breaks legitimate cross-origin embedding → allowlist those routes. Regression test: header assertions; a cross-site `Sec-Fetch-Site` request to an authenticated JSON route is rejected.
+
+### WEB-22 — Third-party scripts and styles without Subresource Integrity
+
+- **Classification:** Kingdom K* Environment (third-party code) · STRIDE T · CWE-829, CWE-353 · OWASP A03:2025 (A06:2021), A08:2025 (A08:2021) · typically a *flaw* `[added]`
+- **Tier:** P3 — supply-chain hardening at ASVS 5.0 L3 (3.6.1); impact is high when it hits (polyfill.io, 2024)
+- **Course:** `[added]` Not covered. It follows the course's principle of minimizing trust and attack surface (L06 S06-21) for code the browser loads from third parties.
+- **Applies when:** HTML templates, the SPA shell or JS load scripts or stylesheets from origins other than the application's own.
+- **Look for:**
+  - `<script src="https://…">` and `<link rel="stylesheet" href="https://…">` to CDNs without `integrity="sha384-…"` and `crossorigin="anonymous"`.
+  - Mutable or unversioned URLs (`@latest`, `@3`, dynamic polyfill or tag-manager services) that cannot carry SRI; scripts injected via `document.createElement('script')` with a remote `src`.
+  - CSP `script-src` allowing whole CDN hosts (→ XSS-15); analytics, chat or A/B-testing widgets on authenticated, admin or payment pages.
+- **Language hints:**
+  - HTML/templates: grep `<script src="http`, `<link .*href="http` without `integrity=`.
+  - Build tools: webpack `webpack-subresource-integrity`, Vite/Rollup SRI plugins; Next.js `experimental.sri`.
+  - Rails: `javascript_include_tag ..., integrity: true`; Laravel Vite `useIntegrityKey`.
+- **Pass criteria:** Third-party assets are self-hosted or pinned to an exact version with SRI and `crossorigin`; the remaining dynamic third-party scripts are documented, restricted by CSP and kept off authenticated, admin and payment pages.
+- **Verify before reporting:**
+  - Same-origin assets do not need SRI.
+  - Fonts and images are out of scope for SRI.
+  - A script that cannot carry SRI by design (tag manager) is a documented trade-off → note, not fail, when it is limited by CSP and kept off sensitive pages.
+- **Secure pattern:** Self-host vendored assets from the build; otherwise `<script src="https://cdn.example/lib@1.2.3/lib.min.js" integrity="sha384-…" crossorigin="anonymous"></script>` with a pinned version.
+- **Insufficient fixes / anti-patterns:** SRI on a mutable URL (breaks on every update, then gets removed). Allowing the whole CDN host in CSP instead of pinning. Loading third-party scripts only "after consent" without integrity.
+- **Rating hints:** Standalone: Low (likelihood Low — needs a compromised CDN or provider; impact Very High — script runs in the app's origin) → Low/Medium; Medium on payment or admin pages.
+- **Fix constraints (for remediation tasks):** Pin exact versions before adding hashes; regenerate hashes on each upgrade in the build. Regression test: template or HTML snapshot test asserting `integrity` on every external `<script>`/`<link rel=stylesheet>`.
+
+### WEB-23 — HTTP request smuggling and desync
+
+- **Classification:** Kingdom K1 Input Validation and Representation (inconsistent parsing) / K* Environment · STRIDE T, S, I · CWE-444, CWE-113 · OWASP A02:2025 (A05:2021) · typically a *bug* (custom framing) or misconfiguration `[added]`
+- **Tier:** P3 — mostly infrastructure, rare in app code, an advanced attack
+- **Course:** `[added]` Not covered. It is a parser differential between proxy and backend; the course's CRLF injection case (Lab 8 Ch4) is the closest relative (ASVS 5.0 4.2.1 L2, 4.2.2-4.2.4 L3).
+- **Applies when:** The repository contains custom HTTP parsing or forwarding code, proxy or edge configuration, or server options that change HTTP parsing.
+- **Look for:**
+  - Custom HTTP parsing or forwarding (raw sockets, hand-written proxies, body-rewriting proxy middleware) that reads or forwards both `Content-Length` and `Transfer-Encoding`, or forwards client `Connection`/hop-by-hop headers.
+  - Lenient parser switches: Node `insecureHTTPParser: true` / `--insecure-http-parser`, custom `llhttp` flags; outdated servers or proxies → CFG-10.
+  - Edge configs that downgrade HTTP/2 to HTTP/1.1 with backend keep-alive reuse and pass through `content-length`/`transfer-encoding` headers or CR/LF in HTTP/2 header values.
+  - Manually set `Content-Length` that can mismatch the body (after compression or rewriting).
+- **Language hints:**
+  - Node: `http.createServer({ insecureHTTPParser: true })`, `http-proxy` with `selfHandleResponse` rewriting bodies.
+  - Go: hand-written `bufio.Reader` request parsing; `httputil.ReverseProxy` `Director` copying hop-by-hop headers.
+  - Python: custom `asyncio` protocol parsers; gunicorn/uvicorn behind proxies with mismatched HTTP versions.
+  - Java: custom servlet filters setting `Content-Length` after modifying the body.
+  - nginx/HAProxy/Envoy: `proxy_http_version 1.1` + keep-alive with HTTP/2 front ends; `ignore_invalid_headers off`; `underscores_in_headers on`.
+- **Pass criteria:** Maintained servers and proxies with strict parsing defaults; no custom request framing; requests with both `Content-Length` and `Transfer-Encoding` or with invalid header bytes are rejected; consistent HTTP versions or validated downgrades end to end.
+- **Verify before reporting:**
+  - Requires a front-end/back-end chain; a single maintained server with defaults → na.
+  - Proxy versions and defaults: most current releases reject ambiguous framing; check the pinned versions.
+  - Proxy config outside the repo → not_verified.
+- **Secure pattern:** Use the framework's server and a maintained reverse proxy with default (strict) parsing; let the server compute `Content-Length`; strip hop-by-hop headers; reject ambiguous requests at the edge.
+- **Insufficient fixes / anti-patterns:** A WAF rule for one smuggling payload. Disabling keep-alive only on the front end.
+- **Rating hints:** Exploitable desync can bypass edge authorization, poison caches or capture other users' requests: likelihood Low (needs a specific chain), impact High → Medium. Lenient parser flag alone: Low/Medium.
+- **Fix constraints (for remediation tasks):** Removing `insecureHTTPParser` can break legacy clients that send malformed headers; identify them first. Regression test: a request with both `Content-Length` and `Transfer-Encoding: chunked` is rejected with 400.
 
 ## Course lessons & pitfalls (quick reference)
 - **CSRF uses standard browser behavior, not poor input validation.** An application "is usually vulnerable to CSRF, unless explicit protection measures are employed" (L04 P3 s18). The fix is a user-specific, random, session-bound token compared on the server (L03 s18; L04 P3 s28).
@@ -721,3 +889,6 @@ Framework defaults are often secure (Spring Security CSRF and headers, Django mi
 - **CFG** covers general server hardening (banners, `X-Powered-By`, default apps, debug endpoints) and dependency versions.
 - **DATA** covers data minimization and sensitive data at rest. WEB-15 covers only HTTP caching of responses.
 - **MOB** covers mobile and WebView-specific origin handling.
+- **AUTHZ** covers the authorization of each WebSocket message (AUTHZ-09); WEB-18 covers only the handshake (Origin and authentication).
+- **FILE** covers server-side path traversal and server-side parameter pollution in URLs built for internal APIs; WEB-19 covers only client-side path traversal in browser API calls.
+- **CFG** covers outdated servers and proxies; WEB-23 covers custom framing code and lenient parser switches.

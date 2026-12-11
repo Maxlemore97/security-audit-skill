@@ -1,10 +1,10 @@
 ---
 id: FILE
 title: Files, Paths, Uploads & Server-Side Requests
-version: 1.0
+version: 1.1
 applies_when: The code reads, writes, lists, includes, extracts or serves files whose path is influenced by external data, accepts file uploads, creates temp files, or makes outbound network requests (URL fetchers, webhooks, image/PDF converters, XML resolvers) whose target can be influenced by external data.
 course_refs: L03 K1 path traversal (s8, s9), K4 TOCTOU/temp files (s14); L04 P1 s.51-52 (file-name whitelist, least privilege), P1 s.55 (XXE remote URL), P3 s.9-15 (file names as object identifiers), App s.13-16 (Tomcat examples, misconfiguration); L06 Least Privilege (S06-15/16), DiD internal endpoints; L08 v06 encoding attack (decode-then-validate); L10 R9/R10 (no direct OS/file access, minimal file rights); Lab 1.1; Lab 2 attacks 1, 4, 5, 6, 7; Lab 3.4-3.5; Lab 4.6; Lab 5.5, 5.6; Lab 8 Ch2 (infra), Ch3, Ch5; Exam Q2d, Q3
-standards: OWASP A01:2021; OWASP A10:2021; OWASP ASVS 4.0 V12 (Files and Resources); CWE-22; CWE-23; CWE-36; CWE-73; CWE-98; CWE-180; CWE-250; CWE-377; CWE-434; CWE-548; CWE-918
+standards: OWASP A01:2025 Broken Access Control, which now includes SSRF (A01:2021; A10:2021 SSRF); OWASP ASVS 5.0 V5 File Handling, V1.5.3, V13.2, V13.4.7, V15.2.5 (4.0 V12); OWASP SSRF Prevention, File Upload and Server-Side Document and Media Rendering Cheat Sheets; CWE-22; CWE-23; CWE-36; CWE-73; CWE-98; CWE-180; CWE-250; CWE-377; CWE-434; CWE-400; CWE-548; CWE-611; CWE-918
 ---
 
 # Files, Paths, Uploads & Server-Side Requests
@@ -65,7 +65,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-01 — Path traversal in file access built from external data
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T (E when writing) · CWE-22, CWE-23, CWE-36 · OWASP A01:2021 · typically a *bug*. It is a *flaw* if no filename-validation concept exists at all (L01 notes).
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T (E when writing) · CWE-22, CWE-23, CWE-36 · OWASP A01:2025 (A01:2021) · typically a *bug*. It is a *flaw* if no filename-validation concept exists at all (L01 notes).
 - **Tier:** P1 — path traversal, Top 25 #6
 - **Course:** L03/s9 path traversal (`http://www.host.com/../../../../../../etc/shadow`).
   - Lab 2 attack 6: `serveFile`/`storeFile` do `new FileReader(FILES_DIR + urlDecode(filename))`, so `GET ../../…/etc/passwd` reads any file and `PUT` overwrites it. Lab 2 attack 1 chains this with root to rewrite `/etc/shadow`.
@@ -126,7 +126,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-02 — Decode/canonicalize before validating (encoded and double-encoded traversal)
 
-- **Classification:** Kingdom K1 Input Validation and Representation (representation) · STRIDE I, T · CWE-180, CWE-174, CWE-172, CWE-22 · OWASP A01:2021 · typically a *bug* (wrong order of operations).
+- **Classification:** Kingdom K1 Input Validation and Representation (representation) · STRIDE I, T · CWE-180, CWE-174, CWE-172, CWE-22 · OWASP A01:2025 (A01:2021) · typically a *bug* (wrong order of operations).
 - **Tier:** P1 — decode-then-validate decides the traversal verdict
 - **Course:**
   - Lab 2 attack 7. `validateFilename` ran on the still-encoded `..%2F..%2Fetc%2Fpasswd` (`%` is allowed), then `urlDecode` in `serveFile` revived the `/`. The fix is to decode **once, centrally** in `processRequest` and remove the downstream `urlDecode` calls.
@@ -177,7 +177,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-03 — Canonical containment check and path-join pitfalls (absolute paths, prefix checks, symlinks)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T · CWE-22, CWE-36, CWE-59, CWE-41 · OWASP A01:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T · CWE-22, CWE-36, CWE-59, CWE-41 · OWASP A01:2025 (A01:2021) · typically a *bug*.
 - **Tier:** P1 — containment check is core traversal evidence
 - **Course:**
   - L03 K1 path traversal fix in the extract: canonicalize (`getCanonicalPath`/`realpath`), then verify that the path starts with the allowed base directory [added in course extract].
@@ -225,7 +225,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-04 — Upload stores the file under a client-controlled name or path
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-22, CWE-73, CWE-434 · OWASP A01:2021 / A04:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-22, CWE-73, CWE-434 · OWASP A01:2025 (A01:2021) / A06:2025 (A04:2021) · typically a *bug*.
 - **Tier:** P1 — client-controlled storage names, ASVS L1
 - **Course:**
   - Lab 8 Ch5. A Tomcat 7 CMS used PLUpload (`unique_names:false`). The multipart field `name` set the stored path unfiltered. `name=../../examples/shell.jsp` climbed out of the non-executing `ROOT/upload/` into the JSP-executing `examples` context, and `/examples/shell.jsp?file=/var/gold.txt` then read arbitrary files.
@@ -267,7 +267,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-05 — Uploaded content can execute or is accepted without a type allowlist
 
-- **Classification:** Kingdom K1 Input Validation and Representation, plus K* Environment (executing server contexts) · STRIDE E, T · CWE-434, CWE-646 · OWASP A04:2021 · a *flaw* if no type/location policy exists, otherwise a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation, plus K* Environment (executing server contexts) · STRIDE E, T · CWE-434, CWE-646 · OWASP A06:2025 (A04:2021) · a *flaw* if no type/location policy exists, otherwise a *bug*.
 - **Tier:** P1 — executable uploads, CWE-434, ASVS L1
 - **Course:**
   - Lab 8 Ch5 (JSP web shell "jsp File Browser" written into Tomcat `examples`). Fix: allowlist content types/extensions; store uploads outside any executing context; serve as static, non-executable content or from a separate domain; disable/remove the Tomcat `examples` app.
@@ -281,7 +281,9 @@ write, every decode site) rather than one representative.
   - Storage under the web root or inside a directory with a code handler: `webapps/ROOT/…`, `public/`, `static/`, `wwwroot/`, PHP document root, `WEB-INF`-less servlet paths.
   - Uploadable server config files (`.htaccess`, `web.config`, `.user.ini`) that change handlers [added].
   - Upload directories that also host templates or plugins loaded at runtime.
-  - Image processing of untrusted files with dangerous delegates [added]: ImageMagick policy not restricting `MSL`/`URL`/`EPHEMERAL`/`PS`/`SVG` coders; exiftool < 12.24 DjVu RCE (CVE-2021-22204); Ghostscript.
+  - Image processing of untrusted files with dangerous delegates [added]: ImageMagick policy not restricting `MSL`/`URL`/`EPHEMERAL`/`PS`/`SVG` coders; exiftool < 12.24 DjVu RCE (CVE-2021-22204); Ghostscript. Renderer isolation and engine settings are FILE-16.
+  - Windows name tricks [added]: NTFS alternate data streams (`shell.asp::$DATA`, `x.php:.jpg`) and 8.3 short names (`SHELL~1.ASP`) that bypass extension checks.
+  - Files served or forwarded to other users with no malware scan or content disarm and reconstruction (CDR) step (ASVS 5.0 5.4.3, L2) [added].
 - **Language hints:**
   - Java: sniff with Apache Tika `new Tika().detect(stream)` / `Files.probeContentType` (extension-based!). Tomcat contexts under `webapps/`. Spring `spring.web.resources.static-locations` pointing to the upload dir.
   - Node: `file-type` (magic bytes), multer `fileFilter` that checks only `file.mimetype` (client value). `express.static(uploadDir)` serves uploads.
@@ -296,6 +298,7 @@ write, every decode site) rather than one representative.
   - Files are never executed, included or interpreted.
   - Risky types (HTML, SVG, XML) are either rejected or served as attachments (FILE-13).
   - Image uploads re-encoded where feasible [added].
+  - Files that other users download pass an AV or CDR step first (ASVS 5.0 5.4.3) [added].
 - **Verify before reporting:**
   - Is the upload directory actually mapped to an executing handler in the deployment (container config, web-server config)? If that config is not in the repo, report `not_verified` with the evidence of the storage location.
   - Object storage (S3) with no execution path lowers the risk to content-type/XSS issues (FILE-13).
@@ -316,7 +319,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-06 — Local file inclusion: code, templates or modules loaded by a client-influenced name
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-98, CWE-829, CWE-22 · OWASP A03:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-98, CWE-829, CWE-22 · OWASP A05:2025 (A03:2021) · typically a *bug*.
 - **Tier:** P1 — LFI, high impact, quick sink grep
 - **Course:**
   - Lab 8 Ch3 (Path Traversal / **Local File Inclusion**). `load_image.php?image=` reads `../login.php` source and `../database.db`.
@@ -346,7 +349,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-07 — Server-side request forgery: outbound request targets influenced by external data
 
-- **Classification:** Kingdom K1 Input Validation and Representation (target not validated) / K2 API Abuse · STRIDE I, E, S (the request carries the server's network position and identity) · CWE-918 · OWASP A10:2021 · a *flaw* if the feature has no destination policy, otherwise a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation (target not validated) / K2 API Abuse · STRIDE I, E, S (the request carries the server's network position and identity) · CWE-918 · OWASP A01:2025 (A10:2021) · a *flaw* if the feature has no destination policy, otherwise a *bug*.
 - **Tier:** P1 — SSRF sources, Top 10 core
 - **Course:**
   - Lab 5.5: a community-post image link fetched server-side reached an internal-only resource. The returned image's EXIF *Image Description* (read with `exiftool`) carried the flag and passwords.
@@ -392,17 +395,17 @@ write, every decode site) rather than one representative.
 
 ### FILE-08 — SSRF destination controls: scheme/host allowlist, internal ranges, redirects, DNS
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-918, CWE-367 (DNS rebinding check/use gap), CWE-601 · OWASP A10:2021 · typically a *bug* (incorrect validation).
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-918, CWE-367 (DNS rebinding check/use gap), CWE-601 · OWASP A01:2025 (A10:2021) · typically a *bug* (incorrect validation).
 - **Tier:** P1 — SSRF to metadata, by tier definition
 - **Course:** Lab 3.5 and Lab 5.5 fix wording: "allow-list permitted destinations/schemes for server-initiated fetches; block internal/loopback ranges; egress allow-list" [added in lab extract]. L03 K1: whitelist over blacklist. L04 principle: "always assume the developer made mistakes", so test the check, not its existence.
 - **Applies when:** FILE-07 found an outbound request whose destination is (partly) user-controlled and the code attempts to validate it.
 - **Look for:**
   - **Substring or suffix host checks**: `url.contains("partner.com")`, `host.endsWith("partner.com")` (accepts `evilpartner.com`). Regexes without anchors.
   - Parser differentials [added]: userinfo `http://partner.com@evil.com`, `http://evil.com#@partner.com`, backslashes `http://evil.com\@partner.com`; validating with one parser and fetching with another.
-  - Internal ranges not blocked: loopback `127.0.0.0/8`, `::1`; `0.0.0.0`; RFC 1918 `10/8`, `172.16/12`, `192.168/16`; link-local `169.254/16` (metadata `169.254.169.254`, `fd00:ec2::254`); `100.64/10`; ULA `fc00::/7`; IPv4-mapped IPv6 `::ffff:127.0.0.1`.
+  - Internal ranges not blocked: loopback `127.0.0.0/8`, `::1`; `0.0.0.0`; RFC 1918 `10/8`, `172.16/12`, `192.168/16`; link-local `169.254/16` (metadata `169.254.169.254`, `fd00:ec2::254`, AWS ECS task credentials `169.254.170.2`, EKS Pod Identity `169.254.170.23` [added]); `100.64/10`; ULA `fc00::/7`; IPv4-mapped IPv6 `::ffff:127.0.0.1`; NAT64 `64:ff9b::/96` embedding an internal IPv4 [added].
   - Alternative IP notations: `2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1`.
-  - DNS names resolving to internal IPs (`127.0.0.1.nip.io`, attacker DNS).
-  - **Check-then-fetch with a second DNS resolution** (DNS rebinding) instead of pinning the validated IP.
+  - DNS names resolving to internal IPs (`127.0.0.1.nip.io`, attacker DNS), and metadata host names such as `metadata.google.internal` [added].
+  - **Check-then-fetch with a second DNS resolution** (DNS rebinding) instead of pinning the validated IP. Retries and Happy-Eyeballs fallbacks that re-resolve or dial a different address than the validated one [added].
   - **Redirects followed** without re-validating each hop. Open redirects on allowlisted hosts.
   - Scheme not restricted (see FILE-09). Ports not restricted (internal Redis/SMTP via `gopher://`/CRLF).
   - Full response reflected to the client. No timeout or response size cap.
@@ -415,8 +418,8 @@ write, every decode site) rather than one representative.
   - C#: `SocketsHttpHandler.ConnectCallback` to validate the connected IP, `HttpClientHandler.AllowAutoRedirect = false`.
   - Ruby: `Resolv.getaddresses` + `IPAddr#private?/loopback?/link_local?`, `ssrf_filter` gem, `Net::HTTP` (no auto-redirect) vs open-uri (follows redirects).
 - **Pass criteria:**
-  - Exact-match allowlist of scheme (`https`, maybe `http`), host and port.
-  - **Or**, for "any public URL" features: resolve once, reject all non-global addresses (after normalizing IPv4-mapped and alternative notations), connect to the validated IP, disable redirects or re-validate every hop, and enforce timeouts and size limits.
+  - Exact-match allowlist of scheme (`https`, maybe `http`), host and port (no suffix or wildcard domain matching unless the parent domain is fully controlled) [added].
+  - **Or**, for "any public URL" features: resolve once, reject all non-global addresses (after normalizing IPv4-mapped, NAT64 and alternative notations), connect to the validated IP (also on retries and address fallbacks), disable redirects or re-validate every hop (ASVS 5.0 15.3.2), and enforce timeouts and size limits.
   - The response is not reflected raw.
 - **Verify before reporting:**
   - Is an egress proxy or firewall enforcing the policy (outside the repo → `not_verified`)?
@@ -443,7 +446,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-09 — URL-capable file APIs and dangerous schemes (file://, jar:, php://, gopher://, pipes)
 
-- **Classification:** Kingdom K2 API Abuse (wrong assumption about what an API accepts, L03/s10) · STRIDE I, E · CWE-73, CWE-918, CWE-98 · OWASP A10:2021 / A03:2021 · typically a *bug*.
+- **Classification:** Kingdom K2 API Abuse (wrong assumption about what an API accepts, L03/s10) · STRIDE I, E · CWE-73, CWE-918, CWE-98 · OWASP A01:2025 (A10:2021) / A05:2025 (A03:2021) · typically a *bug*.
 - **Tier:** P2 — scheme semantics need API knowledge
 - **Course:**
   - Lab 3.4: `SYSTEM "file:///etc/shadow"` read via XXE.
@@ -478,7 +481,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-10 — Internal-only services and debug endpoints that trust network position (SSRF/XXE amplifiers)
 
-- **Classification:** Kingdom K3 Security Features (missing authentication/access control) / K* Environment · STRIDE I, E · CWE-306, CWE-668, CWE-200, CWE-290 · OWASP A01:2021 / A05:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 Security Features (missing authentication/access control) / K* Environment · STRIDE I, E · CWE-306, CWE-668, CWE-200, CWE-290 · OWASP A01:2025 (A01:2021) / A02:2025 (A05:2021) · typically a *flaw*.
 - **Tier:** P2 — network-position trust needs architecture view
 - **Course:**
   - Lab 3.5: a hidden debug endpoint bound to `127.0.0.1:8888` returned the MySQL password and the JWT signing key once reached via XXE-SSRF. Fix: "don't bind sensitive/debug endpoints so the server can reach them unrestricted; don't expose secrets via internal endpoints".
@@ -522,7 +525,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-11 — Process least privilege and file permissions
 
-- **Classification:** Kingdom K3 Security Features (7PK: Least Privilege Violation) / K* Environment · STRIDE E, T · CWE-250, CWE-732, CWE-276 · OWASP A05:2021 · typically a *flaw* (deployment/design decision).
+- **Classification:** Kingdom K3 Security Features (7PK: Least Privilege Violation) / K* Environment · STRIDE E, T · CWE-250, CWE-732, CWE-276 · OWASP A02:2025 (A05:2021) · typically a *flaw* (deployment/design decision).
 - **Tier:** P2 — permissions and least privilege, configuration
 - **Course:**
   - Lab 2 attack 1: server started with `sudo java …`, so traversal could read/overwrite `/etc/shadow`. Fix: run as an unprivileged user. Lesson: "removing capability ≠ removing vulnerability"; complete fix = least privilege **+** `validateFilename`.
@@ -571,7 +574,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-12 — Web-root scope, directory listings and data files reachable via file endpoints
 
-- **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-548, CWE-530, CWE-538, CWE-552 · OWASP A05:2021 · typically a *bug* (misconfiguration).
+- **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-548, CWE-530, CWE-538, CWE-552 · OWASP A02:2025 (A05:2021) · typically a *bug* (misconfiguration).
 - **Tier:** P2 — listings and web-root scope, ASVS L2
 - **Course:**
   - Lab 8 Ch3: a non-existing filename made `load_image.php` return a `scandir()` directory listing. `database.db` and `login.php` sat in the web root. Fix: never return directory listings; store data and source outside the web root.
@@ -586,6 +589,7 @@ write, every decode site) rather than one representative.
   - Directory listing enabled.
   - Code that lists a directory and returns the listing on "not found" or error.
   - Build artifacts that copy source maps or config into public dirs [added].
+  - Static serving without an extension allowlist, so any file type in the root is delivered (ASVS 5.0 13.4.7, L3) [added]: e.g. `express.static` or nginx `location /` serving `.bak`, `.sql`, `.map`, `.env` alongside assets.
 - **Language hints:**
   - Java: Tomcat `DefaultServlet` `listings=true`, Spring `spring.web.resources.static-locations=file:./`, `src/main/resources/static` containing data files.
   - Node: `express.static('.')`/`express.static(__dirname)`, `serve-index`.
@@ -599,6 +603,7 @@ write, every decode site) rather than one representative.
   - Data, DB, source, config, keys and backups live outside it.
   - Directory listing is off.
   - Not-found produces a generic 404, not a listing.
+  - The web tier serves only allowlisted file extensions where practical (ASVS 5.0 13.4.7) [added].
   - Deploy pipelines exclude editor or backup files.
 - **Verify before reporting:** check `.gitignore`/`.dockerignore` and build steps to see what actually ships. A file present in the repo's web directory but excluded from the artifact is a lower-rated finding.
 - **Secure pattern:** dedicated `public/` dir. Data under `/var/lib/app` (outside the root). Generic 404 handler (see ERR). CI check for `*~`, `*.swp`, `*.bak` in artifacts [added].
@@ -608,7 +613,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-13 — Serving user-supplied files: Content-Type, Content-Disposition, nosniff, origin isolation
 
-- **Classification:** Kingdom K1 Input Validation and Representation / K7 Encapsulation · STRIDE I, E (script in the app origin → token or session theft) · CWE-79, CWE-434, CWE-116 · OWASP A03:2021 / A05:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation / K7 Encapsulation · STRIDE I, E (script in the app origin → token or session theft) · CWE-79, CWE-434, CWE-116 · OWASP A05:2025 (A03:2021) / A02:2025 (A05:2021) · typically a *bug*.
 - **Tier:** P2 — serving headers, ASVS L2
 - **Course:**
   - Lab 4.6: users posted SVGs containing `<script>` that ran when rendered (stored XSS). Fix: sanitize SVG, or serve user images from a sandboxed origin, as attachments, or with a restrictive CSP.
@@ -643,7 +648,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-14 — Upload and file-write size, count and quota limits
 
-- **Classification:** Kingdom K6 Code Quality (memory/resource exhaustion, L03/s17) / K1 · STRIDE D · CWE-400, CWE-770, CWE-789 · OWASP A04:2021 · typically a *bug*.
+- **Classification:** Kingdom K6 Code Quality (memory/resource exhaustion, L03/s17) / K1 · STRIDE D · CWE-400, CWE-770, CWE-789 · OWASP A06:2025 (A04:2021) · typically a *bug*.
 - **Tier:** P1 — size limits ASVS L1, quick config check
 - **Course:**
   - Lab 2 attack 4: PUT body line read unbounded → `OutOfMemoryError`.
@@ -678,7 +683,7 @@ write, every decode site) rather than one representative.
 
 ### FILE-15 — Archive extraction: zip slip, symlink entries, decompression bombs [added]
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E, D · CWE-22, CWE-23, CWE-61, CWE-409 · OWASP A01:2021 / A08:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E, D · CWE-22, CWE-23, CWE-61, CWE-409 · OWASP A01:2025 (A01:2021) / A08:2025 (A08:2021) · typically a *bug*.
 - **Tier:** P2 — archive handling ASVS L2/L3
 - **Course:** not taught explicitly [added]. It is the archive-entry-name variant of FILE-01. L03 K1 detection lists "zip-extraction entry names" as a path source (extract [added]). Lab 2's unbounded-input lesson applies to decompression size.
 - **Applies when:** the application extracts ZIP/TAR/JAR/7z/RAR archives that come from users or third parties (imports, theme/plugin upload, backups, document formats such as DOCX/XLSX processed by unzipping).
@@ -687,6 +692,7 @@ write, every decode site) rather than one representative.
   - Symlink or hardlink entries extracted and later written through.
   - No limits on total uncompressed size, entry count or compression ratio. Trusting the declared entry size (`ZipEntry.getSize()` may be `-1` or false).
   - Nested archives extracted recursively without depth limits.
+  - No entry-count cap checked *before* extraction (central directory size), and no type check of archive members (an allowed `.zip` carrying `.jsp`/`.php`/`.html` members that land in a served directory; ASVS 5.0 5.2.2, 5.2.3) [added].
 - **Language hints:**
   - Java: `ZipInputStream.getNextEntry()` + `new File(destDir, entry.getName())`, Commons Compress `TarArchiveEntry.isSymbolicLink()`. Safe: `f.getCanonicalPath().startsWith(destCanon + File.separator)`.
   - Node: `adm-zip` `extractAllTo` (old versions), `unzipper`/`yauzl` with manual writes, `tar`/`tar-fs` (check versions and `filter`).
@@ -695,7 +701,7 @@ write, every decode site) rather than one representative.
   - Go: `archive/zip`/`archive/tar` with `filepath.Join(dest, f.Name)`. Use `filepath.IsLocal(f.Name)` or `os.Root`. `GODEBUG=zipinsecurepath=0` makes readers reject insecure names.
   - C#: manual `Path.Combine(dest, entry.FullName)` + `entry.ExtractToFile` (unsafe). `ZipFile.ExtractToDirectory` validates the destination.
   - Ruby: rubyzip `entry.extract(File.join(dest, entry.name))` (old versions), `Gem::Package::TarReader` manual writes.
-- **Pass criteria:** every entry path validated with FILE-03 semantics. Links skipped or confined. Limits on total bytes written (counted while streaming), entry count, ratio and nesting depth.
+- **Pass criteria:** every entry path validated with FILE-03 semantics. Links skipped or confined. Limits on total bytes written (counted while streaming), entry count (checked before extraction), ratio and nesting depth. Member types checked against the same allowlist as direct uploads [added].
 - **Verify before reporting:** library version and default behaviour (several libraries were fixed after the 2018 "Zip Slip" disclosure). Whether archives come only from trusted sources (signed vendor packages).
 - **Secure pattern:**
   ```java
@@ -706,6 +712,37 @@ write, every decode site) rather than one representative.
 - **Insufficient fixes / anti-patterns:** checking `entry.getName().contains("..")` only (misses absolute names and symlinks). Trusting declared sizes.
 - **Rating hints:** writes outside the target (code/config overwrite) = Critical/High. Bombs = Medium (availability).
 - **Fix constraints (for remediation tasks):** legitimate archives with subdirectories must still extract. Regression tests: an entry `../../evil`, an absolute entry, a symlink entry and a 42.zip-style bomb are rejected; a normal nested archive extracts.
+
+### FILE-16 — Server-side document and media renderers isolated and restricted [added]
+
+- **Classification:** Kingdom K2 API Abuse / K* Environment · STRIDE I, E, D · CWE-918, CWE-22, CWE-400, CWE-611 · OWASP A01:2025 (A10:2021) / A02:2025 (A05:2021) · typically a *flaw* (renderer placed in the web process by design), a *bug* for a missing engine option.
+- **Tier:** P2 — HTML-to-PDF SSRF and LFI are common finds but need engine knowledge
+- **Course:** not taught directly [added]. The course shows converters and parsers as SSRF/file-read sinks (Lab 3.4/3.5 XXE, Lab 5.5 image fetch) and least privilege as damage limiter (Lab 2, L10 R10). Sources: OWASP Server-Side Document and Media Rendering Cheat Sheet; ASVS 5.0 5.2.2, 5.2.6, 15.2.5 (L3).
+- **Applies when:** the server renders, converts or thumbnails user-influenced content: HTML/Markdown to PDF or image, screenshots of user URLs or HTML, image or video transcoding, office-document conversion.
+- **Look for:**
+  - HTML-to-PDF or screenshots of user-influenced content: wkhtmltopdf (archived, unmaintained) without `--disable-local-file-access` and `--disable-javascript`; Puppeteer/Playwright `setContent(userHtml)`/`goto(userUrl)` without request interception that blocks `file:` and internal hosts, launched with `--no-sandbox`, or with one browser context reused across users; WeasyPrint without a restrictive custom `url_fetcher`.
+  - ImageMagick without a restrictive `policy.xml` (MSL, URL, EPHEMERAL, PS/EPS/PDF/XPS coders, delegates) or without a pinned input format (`png:in`); Ghostscript with `-dNOSAFER`.
+  - FFmpeg on uploads without an explicit input format (`-f`) and `-protocol_whitelist`/`-format_whitelist`: HLS or concat playlists can then read `file://` or internal URLs.
+  - LibreOffice/unoconv with network access or a shared profile (no per-job `-env:UserInstallation`).
+  - Renderer running inside the web process or with secrets in its environment; no wall-clock, CPU, memory, page or output caps; no kill of the whole process tree on timeout.
+- **Language hints:** Node `puppeteer.launch({ args: ['--no-sandbox'] })`, `page.setRequestInterception(true)` (good when it aborts `file:`/internal URLs), `html-pdf`/`wkhtmltopdf` wrappers · Python `pdfkit.from_string(html, options={…})`, `weasyprint.HTML(string=…, url_fetcher=…)`, `subprocess.run(["ffmpeg", "-i", path, …])`, Wand/ImageMagick · Java `openhtmltopdf`/Flying Saucer with a custom `UserAgentCallback`, `ProcessBuilder("soffice", …)` · PHP Dompdf `isRemoteEnabled`/`chroot` options, `Imagick` · Go `chromedp`, `exec.Command("ffmpeg", …)` · C# `PuppeteerSharp`, `DinkToPdf` · Ruby `wicked_pdf`/`grover`, `MiniMagick`.
+- **Pass criteria:** the renderer runs in an isolated, unprivileged, secret-free worker or container with network egress denied or allowlisted; file access and JavaScript are off unless needed; the input format is explicit; time, CPU, memory, page and output caps exist; the engine is maintained.
+- **Verify before reporting:**
+  - Is the rendered content really user-influenced (user HTML, Markdown with raw HTML, user URLs, uploaded media)? Templates filled only with escaped values from trusted fields lower the risk.
+  - Engine defaults by version (Dompdf `isRemoteEnabled` false by default; Puppeteer sandbox on unless disabled).
+  - Sandboxing or egress policies outside the repo: `not_verified` for that layer.
+  - Report once: a concrete SSRF through the renderer is FILE-07/08 with a reference here; this check owns the missing isolation and engine settings.
+- **Secure pattern:** a separate renderer worker (own container, no secrets, read-only FS, egress blocked), engine flags that disable local file access and scripts, request interception that allows only `data:` or a fixed asset origin, explicit input formats, a restrictive ImageMagick `policy.xml`, per-job profiles and temp dirs, and hard timeouts that kill the process group.
+- **Insufficient fixes / anti-patterns:**
+  - Sanitising the HTML with a denylist (`<iframe>` stripped, `<link>`, CSS `url()` and `<object>` remain).
+  - Blocking `file://` only in the user URL while embedded resources still load.
+  - `--no-sandbox` "because it runs in Docker".
+  - Timeouts on the API call but not on the child process.
+- **Rating hints:** local file read or cloud-metadata access through the renderer: **High/Critical** (keys, credentials). Resource exhaustion only: **Medium**. Renderer with secrets in its environment raises impact.
+- **Fix constraints (for remediation tasks):**
+  - Legitimate assets (fonts, logos, stylesheets) must still load: serve them from an allowlisted origin or embed them.
+  - Keep output format and quality.
+  - Regression: a document with `<iframe src="file:///etc/passwd">`, `<img src="http://169.254.169.254/">` and an HLS playlist pointing to `file://` renders without that content; a normal document renders unchanged; a 10-minute render is killed at the cap.
 
 ## Course lessons & pitfalls (quick reference)
 - **Decode first, then validate.** Decode once, centrally, at the boundary. Validating `..%2F` before `urlDecode` revived the traversal (Lab 2 attack 7). Best of all, don't decode at all (L08 v06).
@@ -723,6 +760,7 @@ write, every decode site) rather than one representative.
 - **A larger heap is not a fix for unbounded input** (Lab 2 `-Xmx`). Enforce some upper bound on size and count.
 
 ## Boundaries
+- **FILE-16** owns isolation and configuration of server-side renderers and converters (HTML→PDF, ImageMagick, FFmpeg, LibreOffice). SSRF sinks stay in FILE-07/08, schemes in FILE-09, upload type policy in FILE-05.
 - **RACE-07** owns insecure temporary files (predictable names, permissions, symlink following); FILE only references it.
 - **INJ:** XML parser configuration (DTD/external-entity features) and OS command injection through shell-based file operations (`cat`, `du`; Lab 2 attack 8). SSTI from template expressions also belongs there. FILE records only the file-read/SSRF consequence and URL-reaching sinks.
 - **VAL:**

@@ -1,10 +1,10 @@
 ---
 id: DATA
 title: Secrets and Sensitive Data Exposure
-version: 1.0
+version: 1.1
 applies_when: always
 course_refs: L01 s.5; L03 K3 s.12/s.21, K6 s.16, K7 s.18; L04 P2 s.3, P3 s.39-40, s.43, App s.3-16; L06 S06-6, S06-20, S06-21, S06-27/28; L07 S07-46 notes; L08 Marketplace v01/v04/v05 + Summary 2; L09 s.11-12, s.17, s.22-24, s.56-59, s.64; L10 credit-card attack points + STRIDE I (slides 31-32); L11 slide 34 (risk avoidance); Lab 1 (1.1); Lab 3 (3.5); Lab 4 (4.3, 4.5); Lab 5 (5.1, 5.4, 5.6); Lab 7; Lab 8 Ch1-3, Ch7, Ch9; Lab 9 Task 3/4; Exam Q4c
-standards: OWASP A01:2021, A02:2021, A04:2021, A05:2021; OWASP API3:2023; OWASP ASVS 4.0 V6.4, V8, V14.3; CWE-798, CWE-259, CWE-321, CWE-312, CWE-200, CWE-213, CWE-359, CWE-532, CWE-598, CWE-615, CWE-530, CWE-922, CWE-524, CWE-540
+standards: OWASP A01:2025 (A01:2021), A04:2025 (A02:2021), A06:2025 (A04:2021), A02:2025 (A05:2021), A09:2025 (A09:2021); OWASP API3:2023; OWASP ASVS 5.0 V13.3 Secret Management, V13.4, V14 Data Protection (4.0 V6.4, V8, V14.3); OWASP Top 10 Privacy Risks v2.0 P2, P6, P9, P10; CWE-212, CWE-459, CWE-798, CWE-259, CWE-321, CWE-312, CWE-200, CWE-213, CWE-359, CWE-532, CWE-598, CWE-615, CWE-530, CWE-922, CWE-524, CWE-540
 ---
 
 # Secrets and Sensitive Data Exposure
@@ -33,7 +33,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-01 — Hard-coded credentials, API keys and tokens in source and configuration
 
-- **Classification:** Kingdom K3 Security Features (password management) · STRIDE I, S · CWE-798, CWE-259, CWE-260 · OWASP A07:2021 / A05:2021 · typically a *bug*.
+- **Classification:** Kingdom K3 Security Features (password management) · STRIDE I, S · CWE-798, CWE-259, CWE-260 · OWASP A07:2025 (A07:2021) / A02:2025 (A05:2021) · typically a *bug*.
 - **Tier:** P1 — hard-coded credentials: quick, frequently exploited
 - **Course:**
   - Find-the-error exercise 2 keeps `private String correctPassword = "zhaw";` *"stored in plaintext within the code"*. It is acknowledged as an issue but set aside for that exercise [L03 s.21].
@@ -81,7 +81,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-02 — Private keys, keystores and token-signing secrets in code or repository
 
-- **Classification:** Kingdom K3 Security Features · STRIDE S, T, I · CWE-321, CWE-798, CWE-522 · OWASP A02:2021 · *bug*, or a *flaw* when key rotation is impossible by design.
+- **Classification:** Kingdom K3 Security Features · STRIDE S, T, I · CWE-321, CWE-798, CWE-522 · OWASP A04:2025 (A02:2021) · *bug*, or a *flaw* when key rotation is impossible by design.
 - **Tier:** P1 — committed private keys, quick scan
 - **Course:**
   - The JWT HMAC key is a constant: `new SecretKeySpec("marketplace_12345678901234567890".getBytes(), "HmacSHA256")`. *"Obviously very insecure"*; the alternative is the *"file system (with minimal file access permissions) or ... HSM"* [L09 s.24 notes]. HMAC tokens are unforgeable only *"assuming the HMAC key remains secret"* [L09 s.22–24].
@@ -122,7 +122,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-03 — Secret provisioning: no defaults, fallbacks, weak placeholders or loose key-file permissions
 
-- **Classification:** Kingdom K3 · STRIDE S, I · CWE-1188, CWE-1392 (default credentials), CWE-276, CWE-521 · OWASP A05:2021 / A07:2021 · typically a *flaw* (insecure default).
+- **Classification:** Kingdom K3 · STRIDE S, I · CWE-1188, CWE-1392 (default credentials), CWE-276, CWE-521 · OWASP A02:2025 (A05:2021) / A07:2025 (A07:2021) · typically a *flaw* (insecure default).
 - **Tier:** P1 — default or fallback secrets, very common
 - **Course:**
   - Secure by Default: *"No default passwords"*; force a change at initial configuration [L06 S06-20].
@@ -139,8 +139,10 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - Identical secrets across environments.
   - Key files created with `0644`/`0777` (`chmod`, `os.chmod`, Dockerfile `COPY` without `--chown`/`chmod 600`).
   - Secrets passed as CLI arguments (`-Djavax.net.ssl.keyStorePassword=...`, visible in process lists `[added]`).
+  - `[added]` Long-lived static secrets with no expiry or rotation path (ASVS 5.0 13.3.4), and one shared static key for backend access where individual or short-lived credentials are possible (13.2.1: workload identity, IAM roles, OIDC federation in CI).
+  - `[added]` Over-broad access to secrets (13.3.2): every service reads the whole vault path or the whole `.env`; env-var secrets inherited by child processes (`subprocess`/`exec` with the full `os.environ`) or written into crash dumps and error reports.
 - **Language hints:** `getenv(..., default)`, `||` defaults in JS, `:-` in shell (`${DB_PASS:-root}`), Spring `${...:default}`, Laravel `env('X','default')`, .NET `Configuration["Jwt:Key"] ?? "..."`.
-- **Pass criteria:** required secrets have no in-code default (the app fails fast when they are missing). No default admin credentials. Key files are readable only by the service account. Secrets are not on command lines.
+- **Pass criteria:** required secrets have no in-code default (the app fails fast when they are missing). No default admin credentials. Key files are readable only by the service account. Secrets are not on command lines. `[added]` Secrets can expire and be rotated, each component reads only the secrets it needs, and child processes get a filtered environment.
 - **Verify before reporting:** a default that is only used in tests or a `dev` profile that cannot be activated in production is info. Check how the profile is selected.
 - **Secure pattern:** `required` config (`Objects.requireNonNull`, Pydantic `SecretStr` without default, `envalid`, `IOptions` validation) plus a startup check for minimum length and entropy `[added]`.
 - **Insufficient fixes / anti-patterns:** "it will be overridden in prod" with nothing enforcing it; documenting the default password in the README.
@@ -149,7 +151,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-04 — Committed .env, CI/CD, container and infrastructure files containing secrets
 
-- **Classification:** Kingdom K3 / K* Environment · STRIDE I · CWE-798, CWE-538, CWE-312 · OWASP A05:2021 · *bug* (configuration).
+- **Classification:** Kingdom K3 / K* Environment · STRIDE I · CWE-798, CWE-538, CWE-312 · OWASP A02:2025 (A05:2021) · *bug* (configuration).
 - **Tier:** P1 — committed .env/CI secrets, quick scan
 - **Course:** "Compromising the code repository" is an attack point on card data [L10]. The obscurity rule says only keys may be secret, and they must not be in shipped artifacts [L06 S06-27/28]. Lab 8 Ch2 recommends secret injection instead of files in the app directory. The concrete file types below are `[added]`.
 - **Applies when:** the repo contains env files, CI pipelines, Dockerfiles, compose files, Kubernetes, Helm or Terraform.
@@ -171,7 +173,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-05 — Secrets or real personal data in VCS history, dumps and test fixtures
 
-- **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-540, CWE-359, CWE-312 · OWASP A02:2021 / A05:2021 · *bug*.
+- **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-540, CWE-359, CWE-312 · OWASP A04:2025 (A02:2021) / A02:2025 (A05:2021) · *bug*.
 - **Tier:** P1 — history and fixtures via secret scanner
 - **Course:** "Backup media" and "compromising the code repository" are listed attack points on stored card data [L10]. Lab 8 Ch3: a downloadable SQLite `database.db` led to an offline hash crack. History scanning is `[added]` practice.
 - **Applies when:** a `.git` directory (or other VCS metadata) exists, or the repo contains data files.
@@ -193,7 +195,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-06 — Excessive data exposure in API and view responses (entities instead of DTOs)
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-213, CWE-200, CWE-359 · OWASP API3:2023 (BOPLA, formerly API3:2019 Excessive Data Exposure), A01:2021 · *bug*, or a *flaw* when entities are the API contract.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-213, CWE-200, CWE-359 · OWASP API3:2023 (BOPLA, formerly API3:2019 Excessive Data Exposure), A01:2025 (A01:2021) · *bug*, or a *flaw* when entities are the API contract.
 - **Tier:** P1 — entity-instead-of-DTO, ASVS L1, API3
 - **Course:**
   - *"To omit attributes of the entity, they can be annotated with @JsonIgnore"*. The owner `username` is hidden from the public product search [L09 s.12].
@@ -241,7 +243,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-07 — Sensitive values in rendered HTML, hidden fields and HTML or JS comments
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-615, CWE-200, CWE-549 · OWASP A01:2021 / A05:2021 · *bug*.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-615, CWE-200, CWE-549 · OWASP A01:2025 (A01:2021) / A02:2025 (A05:2021) · *bug*.
 - **Tier:** P2 — hidden fields and comments, moderate impact
 - **Course:**
   - A change-password form with the **old password pre-filled** indicates plaintext storage, and *"the password should NEVER flow from server to client"* [L04 App s.8].
@@ -267,7 +269,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-08 — Data minimization: don't store, display or forward what you don't need
 
-- **Classification:** Kingdom K3 / design · STRIDE I · CWE-359, CWE-312, CWE-212 · OWASP A04:2021 / A02:2021 · typically a *flaw*.
+- **Classification:** Kingdom K3 / design · STRIDE I · CWE-359, CWE-312, CWE-212 · OWASP A06:2025 (A04:2021) / A04:2025 (A02:2021) · typically a *flaw*.
 - **Tier:** P2 — minimisation needs data-flow tracing
 - **Course:**
   - Risk Avoidance: *"E-shop: don't store credit cards at all (users re-enter them each time, so less usable)"* [L11 slide 34].
@@ -282,9 +284,10 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - Columns written but never read for a business purpose.
   - Full request payloads persisted (`raw_body`, audit tables storing full JSON incl. card data).
   - PII sent to analytics or telemetry (`gtag`, `segment.track`, `Sentry` with `sendDefaultPii`) `[added]`.
+  - `[added]` PII sent to other third-party processors without need (ASVS 5.0 14.2.3): AI/LLM APIs (raw personal data in prompts, embeddings or fine-tuning sets), RUM and session replay (FullStory, Hotjar, LogRocket without input masking), marketing pixels. Pseudonymise or redact before data leaves the trust boundary. Prompt payloads to model providers are AI-15 when the AI module applies.
   - Caches (Redis) holding PII without TTL.
   - Full values displayed where the last 4 digits suffice.
-  - No deletion or retention logic `[added]`.
+  - No deletion or retention logic `[added]`. Judge deletion completeness, retention rules and export under DATA-17.
 - **Language hints:** inspect migrations (`db/migrate`, `migrations/`, Flyway `V*.sql`, Liquibase), entities and models, analytics SDK calls.
 - **Pass criteria:**
   - Each stored sensitive field has a purpose.
@@ -299,7 +302,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-09 — Sensitive data in client-side storage
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-922, CWE-539, CWE-312 · OWASP A04:2021 / A07:2021 · *bug* or *flaw*.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-922, CWE-539, CWE-312 · OWASP A06:2025 (A04:2021) / A07:2025 (A07:2021) · *bug* or *flaw*.
 - **Tier:** P2 — browser storage L2 (logout clearing L1)
 - **Course:**
   - *"To store authentication tokens, session storage should be used for security reasons"*. Web storage is readable by XSS. *"Overall, storing the authentication token in session storage is the best option"*, so XSS must be prevented [L09 s.56–59].
@@ -314,13 +317,14 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - `document.cookie = ` with sensitive values.
   - Cookies carrying plaintext roles, e-mails or "remember me" credentials (`base64(user:pass)`).
   - Logout that does not remove stored tokens or data (`removeItem`/`clear`).
+  - `[added]` Session expiry (timeout, server-side revocation) that leaves client storage untouched: ASVS 5.0 14.3.1 (L1) wants it cleared when the session ends, not only on explicit logout. No `Clear-Site-Data: "cache", "storage"` on logout or session termination.
   - Mobile: Android `SharedPreferences` without EncryptedSharedPreferences/Keystore, iOS `UserDefaults` instead of Keychain, React Native `AsyncStorage` for tokens `[added]`. If a MOB module is active, report mobile token storage there.
   - XSS-14 rates JS-readable tokens only as *XSS blast radius*. Record the storage choice here once and reference it from XSS findings.
 - **Language hints:**
   - JS/TS: `localStorage`, `sessionStorage`, `indexedDB`, `caches.open`, `js-cookie` `Cookies.set(..., { expires })`.
   - Angular: course pattern `sessionStorage.setItem('accesstoken', ...)`.
   - Kotlin/Java Android: `getSharedPreferences`. Swift: `UserDefaults.standard.set`.
-- **Pass criteria:** auth tokens live in sessionStorage (course choice) or HttpOnly cookies with CSRF protection (WEB), and never in localStorage without a documented trade-off. No passwords, card data or unnecessary PII in client storage. Logout clears stored data. Mobile secrets go into the platform keystore.
+- **Pass criteria:** auth tokens live in sessionStorage (course choice) or HttpOnly cookies with CSRF protection (WEB), and never in localStorage without a documented trade-off. No passwords, card data or unnecessary PII in client storage. Logout and session expiry clear stored data (`Clear-Site-Data` or explicit cleanup) `[added]`. Mobile secrets go into the platform keystore.
 - **Verify before reporting:** non-sensitive UI state (theme, language) is fine. A role kept client-side for UI only is fine if the server enforces it (AUTHZ-04/08). Check for a documented convenience trade-off (course: localStorage "in some cases").
 - **Secure pattern:** sessionStorage for tokens, short token lifetimes, XSS prevention (WEB), clear on logout (`removeAccessTokenRole()`).
 - **Insufficient fixes / anti-patterns:** moving the token to a JS variable ("not better" [L09 s.56–59]); encrypting it with a key that ships in the same bundle (DATA-14).
@@ -329,7 +333,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-10 — Secrets and sensitive data in URLs
 
-- **Classification:** Kingdom K7 / K3 · STRIDE I · CWE-598, CWE-532 · OWASP A04:2021 / A07:2021 · *bug*.
+- **Classification:** Kingdom K7 / K3 · STRIDE I · CWE-598, CWE-532 · OWASP A06:2025 (A04:2021) / A07:2025 (A07:2021) · *bug*.
 - **Tier:** P1 — secrets in URLs, ASVS L1
 - **Course:**
   - *"GET should never be used for login requests as this includes the credentials in URL parameters — shoulder surfing, servers often log requested URLs, send URL to others"* [L08 v04].
@@ -360,7 +364,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-11 — Secrets and sensitive data in logs and diagnostic output
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2021 · *bug*.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2025 (A09:2021) · *bug*.
 - **Tier:** P1 — secrets in logs, by tier definition
 - **Course:** session IDs in URLs end up in logs [L04 P2 s.3]; *"servers often log requested URLs"* [L08 v04]; detect online guessing by logging failed logins [L06 S06-10] (log events, not passwords). Lab 7's SLDecrypt prints the secret key and IV, which is demo code and a finding in production [L07 extract `[added]`]. Most concrete patterns below are `[added]`.
 - **Applies when:** always (any logging).
@@ -373,6 +377,9 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - Failed-login logs containing the attempted password.
   - Exception messages containing values (ERR handles what reaches the client; here, what reaches logs).
   - Key or IV hex dumps.
+  - `[added]` Telemetry and tracing: OpenTelemetry attributes such as `db.statement` with bound values, `http.url`/`url.full` with tokens in the query, captured request or response headers (`Authorization`, `Cookie`).
+  - `[added]` Error trackers (Sentry, Bugsnag, Rollbar) sending request bodies, cookies and breadcrumbs without a `beforeSend`/scrubbing hook; browser telemetry and RUM capturing URL userinfo (`https://user:pass@`) or form inputs.
+  - `[added]` Raw session IDs or tokens logged for correlation; hash or truncate them instead (ASVS 5.0 16.2.5).
 - **Language hints:**
   - Spring: `logging.level.org.hibernate.orm.jdbc.bind=TRACE` (Hibernate 6) / `org.hibernate.type.descriptor.sql.BasicBinder=TRACE` (5), `spring.mvc.log-request-details=true`, `CommonsRequestLoggingFilter.setIncludePayload(true)/setIncludeHeaders(true)`.
   - Node: `morgan` custom body tokens, `axios` interceptors logging config.
@@ -389,7 +396,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-12 — Leftover backup, swap, dump and debug files in the repository and shipped artifacts
 
-- **Classification:** Kingdom K6 Code Quality (*"forgetting to remove old code"*) / K7 / K* Environment · STRIDE I · CWE-530, CWE-538, CWE-540 · OWASP A05:2021 · *bug* (repository and build hygiene).
+- **Classification:** Kingdom K6 Code Quality (*"forgetting to remove old code"*) / K7 / K* Environment · STRIDE I · CWE-530, CWE-538, CWE-540 · OWASP A02:2025 (A05:2021) · *bug* (repository and build hygiene).
 - **Tier:** P1 — leftover dumps and .git, ASVS L1
 - **Course:**
   - Lab 5.6 Historia Animalum: the "Made with vim" footer led to vim backup files exposing the PHP source (found with `gobuster --discover-backup`). Combined with a deprecated `parse_str` and a typo, that meant full compromise.
@@ -419,7 +426,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-13 — Internal implementation details exposed to clients enabling chained attacks
 
-- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-200, CWE-497, CWE-209 (only the non-error part) · OWASP A05:2021 / A01:2021 · *bug*.
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-200, CWE-497, CWE-209 (only the non-error part) · OWASP A02:2025 (A05:2021) / A01:2025 (A01:2021) · *bug*.
 - **Tier:** P2 — chaining details, lower direct impact
 - **Course:**
   - Lab 1.1 Simple Encoder: a cookie with a *"very non-typical name"* carried a Base64-encoded file path. Its disclosure plus path traversal gave the flag. *"One exposes sensitive internal information to the browser and the other allows a path traversal attack"*.
@@ -442,7 +449,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-14 — Secrets in client-side code, mobile apps and source maps
 
-- **Classification:** Kingdom K3 / Avoid Security by Obscurity · STRIDE I, S · CWE-798, CWE-540, CWE-656 · OWASP A05:2021 / A07:2021 · *bug*, or a *flaw* if the design needs a secret on the client.
+- **Classification:** Kingdom K3 / Avoid Security by Obscurity · STRIDE I, S · CWE-798, CWE-540, CWE-656 · OWASP A02:2025 (A05:2021) / A07:2025 (A07:2021) · *bug*, or a *flaw* if the design needs a secret on the client.
 - **Tier:** P1 — secrets in bundles and source maps
 - **Course:** *"Hiding a secret such as a cryptographic key in a code binary is virtually impossible (e.g., search for randomness)"*. Obfuscation only raises the effort. *"virtually any security mechanism integrated in software components that are installed on the device of users ... can be defeated"*. Test: *"If I were publishing the entire design and source code of my software, would it still be secure?"* [L06 S06-27/28].
 - **Applies when:** the project has a browser frontend, mobile app, desktop client, or ships JS bundles.
@@ -455,6 +462,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 - **Language hints:** grep the frontend source and, if present, the built bundles (`dist/`, `build/`, `.next/static/`) with the DATA-01 regexes.
 - **Pass criteria:** client artifacts contain only keys designed to be public (publishable or browser keys restricted by origin or referrer). Secrets live server-side behind an authorized proxy endpoint. Production source maps are not publicly served (or are uploaded privately to the error tracker).
 - **Verify before reporting:** keys that are public by design: Stripe `pk_`, Google Maps browser keys with referrer restriction, Firebase web config, Sentry DSN, reCAPTCHA site key. These pass with a note to restrict them by origin.
+  - Model-provider API keys in client code: reported under AI-04 when the AI module applies.
 - **Secure pattern:** a backend-for-frontend or proxy holding the secret; short-lived scoped tokens issued per user; `hidden-source-map` uploaded to the error tracker `[added]`.
 - **Insufficient fixes / anti-patterns:** obfuscation or minification, splitting the key into parts, or Base64 encoding (course: obscurity only on top of real security).
 - **Rating hints:** a server-grade secret in a public bundle: likelihood high (anyone can download it) and impact as the key's scope, so often critical. Source maps alone: low or medium.
@@ -462,7 +470,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-15 — Diagnostic, configuration and dump endpoints disclosing secrets
 
-- **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-215, CWE-497, CWE-200 · OWASP A05:2021 · *bug* (configuration).
+- **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-215, CWE-497, CWE-200 · OWASP A02:2025 (A05:2021) · *bug* (configuration).
 - **Tier:** P1 — actuator/env endpoints, frequently exploited
 - **Course:** Lab 3.5: the internal `/debug` endpoint (`127.0.0.1:8888`), reached via XXE-SSRF, leaked the **MySQL password and JWT signing key**. Lesson: *"don't expose secrets via internal endpoints"*. Lab 8 Ch2: the secret was read from the app config after RCE, so keep secrets out of the app directory. Mostly `[added]` concrete endpoints.
 - **Applies when:** the app has diagnostic, health, config, metrics or debug features, or framework consoles.
@@ -490,7 +498,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 
 ### DATA-16 — Caching and cross-user reuse of sensitive responses [added]
 
-- **Classification:** Kingdom K* Environment / K7 Encapsulation ("data leaking between users") · STRIDE I · CWE-524, CWE-525, CWE-200 · OWASP A04:2021 / A05:2021 · *bug*.
+- **Classification:** Kingdom K* Environment / K7 Encapsulation ("data leaking between users") · STRIDE I · CWE-524, CWE-525, CWE-200 · OWASP A06:2025 (A04:2021) / A02:2025 (A05:2021) · *bug*.
 - **Tier:** P2 — caching needs header and proxy knowledge
 - **Course:** cache headers are **not covered** by the course (L09 explicitly omits Cache-Control). This check extends the encapsulation goal *"one user ... cannot access the data of another"* [L03 s.18] to caches.
 - **Applies when:** authenticated or sensitive responses exist, or the app uses HTTP caching, CDN or reverse-proxy caching, app-level caches, service workers or static generation.
@@ -503,6 +511,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - Service workers caching `/api/*`.
   - Proxy configs ignoring `Set-Cookie`/`Cache-Control` (`proxy_ignore_headers`).
   - Mutable singletons or static fields holding per-request user data (servlet instance fields).
+  - `[added]` Web Cache Deception (ASVS 5.0 14.2.5): CDN or proxy rules that cache by file extension or path (`location ~* \.(css|js|png)$` with `proxy_cache`, "cache everything under `/static`") in front of catch-all or lenient routes, so `/account/profile.css` returns the private page and gets cached. Look for path-suffix-tolerant routing (Spring `useSuffixPatternMatch`, trailing-path wildcards, Rails format suffixes).
 - **Language hints:**
   - Spring Security emits no-cache headers by default; look for `headers(h -> h.cacheControl(c -> c.disable()))`. Also `@Cacheable` key expressions.
   - Django: `@cache_page` without `vary_on_cookie`; `never_cache`.
@@ -511,12 +520,63 @@ Triage with judgment. The course rated a DB password in `application.properties`
   - Express: `res.set('Cache-Control','public, ...')`.
   - Next.js: `export const revalidate` / `getStaticProps` on user pages.
   - nginx: `proxy_cache` rules.
-- **Pass criteria:** sensitive and per-user responses are marked `no-store`/`private`. Shared caches never key per-user content without the user. Service workers exclude authenticated API data.
+- **Pass criteria:** sensitive and per-user responses are marked `no-store`/`private`. Shared caches never key per-user content without the user. Service workers exclude authenticated API data. Cache rules honour origin `Cache-Control` and do not cache by extension alone; dynamic routes reject unexpected path suffixes `[added]`.
 - **Verify before reporting:** framework defaults (Spring Security adds the headers); whether a CDN or proxy is configured in the repo (otherwise not_verified for that layer).
 - **Secure pattern:** `Cache-Control: no-store` for authenticated or sensitive responses; cache keys include the principal; public caching only for public assets.
 - **Insufficient fixes / anti-patterns:** `Pragma: no-cache` alone; relying on HTTPS.
 - **Rating hints:** a shared cache serving one user's data to others is high/high. Browser-only caching on shared machines: low or medium.
 - **Fix constraints (for remediation tasks):** do not disable caching for public assets (performance). Test that two users fetching the same URL get their own data and that the headers are present.
+
+### DATA-17 — Retention, deletion completeness and data-subject export [added]
+
+- **Classification:** Kingdom K3 / design · STRIDE I, R · CWE-212, CWE-459, CWE-359 · OWASP A06:2025 (A04:2021) · typically a *flaw* (no deletion concept), a *bug* when a deletion path misses stores.
+- **Tier:** P2 — legal duty wherever personal data exists; needs data-flow tracing (ASVS rates it L3)
+- **Course:** not taught directly `[added]`. Extends the course's risk-avoidance lesson ("don't store credit cards at all", L11 slide 34) to data that was stored: what is no longer needed must actually go. Sources: ASVS 5.0 14.2.7 (L3), 14.1.2 (L2); OWASP Top 10 Privacy Risks P6 (insufficient deletion), P9 (no user access or modification); GDPR Art. 5(1)(e), 15, 17, 20.
+- **Applies when:** the system stores personal data, or derived data about persons (profiles, aggregates, embeddings, exports).
+- **Look for:**
+  - Soft delete only (`deleted_at`, `is_active=false`, `status='deleted'`) with the PII still in the row and no later purge.
+  - Deletion that skips child tables (no `ON DELETE CASCADE` and no explicit delete), object storage, search indices, caches, queues, or derived data (profiles, aggregates, embeddings, generated exports).
+  - Time-limited data (raw uploads, ID documents, temporary exports, PII-bearing logs) with no TTL or cleanup job, or a job that is never scheduled or swallows its errors (→ ERR-07).
+  - No delete propagation to processors that hold copies (analytics, CRM, e-mail, AI providers).
+  - Export that misses data categories present in the model, is delivered through public or non-expiring links, or is generated synchronously without bounds (→ DESIGN-18). Missing authorization on export is AUTHZ.
+  - Unbounded log or backup retention in committed config (Docker log driver without rotation, dump scripts without pruning, bucket lifecycle rules absent).
+- **Language hints:** SQL migrations (`ON DELETE`, `deleted_at`), ORM soft-delete plugins (Django `django-safedelete`, Rails `paranoia`/`discard`, Laravel `SoftDeletes`, Hibernate `@SQLDelete`/`@SoftDelete`) · schedulers (`cron`, Celery beat, Spring `@Scheduled`, k8s `CronJob`) · Redis `EXPIRE`/`SET … EX` · S3 lifecycle rules in Terraform/CloudFormation · vector stores (`delete(ids=…)`, `delete_collection`) for embeddings.
+- **Pass criteria:** every personal-data store has an implemented deletion path and a retention rule. Deletion covers derived copies and processors (or a documented propagation step). Export is complete for the data model, authorized and delivered through short-lived links.
+- **Verify before reporting:**
+  - A soft delete followed by a scheduled hard delete or anonymisation passes; check that the job is registered and runs in production config.
+  - Legal hold or bookkeeping retention (invoices) may require keeping data; that is a documented exception, not a finding.
+  - Backups that expire on a fixed rotation are acceptable even if they still hold deleted data for that window.
+  - The decision *what* to retain is DESIGN-17; record here only what the code does or misses.
+- **Secure pattern:** one deletion service per subject that enumerates all stores (tables, files, indices, caches, embeddings, processors) and is tested against the data model; TTLs or scheduled purges per data class; export assembled from the same store list, delivered through an authenticated, expiring link; deletion and export events logged without the data itself.
+- **Insufficient fixes / anti-patterns:**
+  - `is_active=false` called "deleted".
+  - Deleting the user row while uploads, embeddings or search documents stay.
+  - "We delete on request by hand".
+  - Export by e-mailing a permanent public URL.
+- **Rating hints:** usually **Medium** (privacy and regulatory impact, likelihood depends on a breach or a data-subject request). **High** for special categories (health, biometrics, data about third parties) or when deleted data stays reachable through the application itself.
+- **Fix constraints (for remediation tasks):**
+  - Deleting data is irreversible: changing retention or purge rules is an owner decision. Recommend; do not add destructive migrations or jobs without approval.
+  - Keep referential integrity (anonymise rows that other records need) and existing export formats.
+  - Regression: after deleting a test subject, no store (DB tables, files, index, cache, vector store) returns its data; export contains every category of a fully populated test subject; export links expire.
+
+### DATA-18 — Metadata in user-supplied files removed before storage or sharing [added]
+
+- **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-212, CWE-200 · OWASP A06:2025 (A04:2021) · typically a *bug*.
+- **Tier:** P3 — ASVS L3; privacy impact, rarely exploited
+- **Course:** Lab 5.5 shows metadata as a carrier: the EXIF *Image Description* of a fetched image held the flag and passwords. Stripping metadata as a control is `[added]`. Sources: ASVS 5.0 14.2.8 (L3); OWASP File Upload Cheat Sheet (strip on re-encode).
+- **Applies when:** users upload images, documents or media that other users, the public or third parties can later download or view.
+- **Look for:**
+  - Original image bytes stored and served unchanged, keeping EXIF GPS position, device serial numbers and owner names.
+  - Re-encoding that keeps metadata on purpose: Pillow `save(..., exif=img.info["exif"])`, sharp `.withMetadata()`/`.keepExif()`, ImageMagick without `-strip`.
+  - PDF or Office files republished with author, revision history, comments, tracked changes or hidden sheets.
+  - Stripped thumbnails while the original stays downloadable.
+- **Language hints:** Python Pillow (re-save without `exif=`), `piexif.remove` · Node sharp (metadata dropped unless `.withMetadata()`), `exiftool-vendored` · Java metadata-extractor (read only), Apache Commons Imaging `ExifRewriter.removeExifMetadata` · CLI `exiftool -all=`, `mat2`, ImageMagick `-strip` · PDF `qpdf`/`pikepdf` metadata removal.
+- **Pass criteria:** files that other parties can access are stripped of metadata, or the user's consent to keep it is recorded. Originals with metadata are not exposed.
+- **Verify before reporting:** files only ever visible to their uploader are info. Metadata required by the feature (photo-archive dates, copyright fields) may stay if documented; location and device identifiers still go.
+- **Secure pattern:** re-encode images server-side without metadata (also limits polyglots, FILE-05), store and serve only the re-encoded version; run documents through a sanitiser before publishing.
+- **Insufficient fixes / anti-patterns:** client-side stripping only; stripping thumbnails but serving originals; removing EXIF but keeping XMP or IPTC.
+- **Rating hints:** **Low** in general; **Medium** for platforms where location exposure endangers people (dating, community, reporting of incidents).
+- **Fix constraints (for remediation tasks):** keep orientation (apply the EXIF rotation before stripping) and colour profile; existing stored originals need a one-time migration or must stop being served. Regression: a JPEG with GPS EXIF uploaded and downloaded again has no GPS tags and the same orientation.
 
 ## Course lessons & pitfalls (quick reference)
 - Course triage for hard-coded secrets in config: the DB password in `application.properties` is a *false positive* (the app must know it), and a keystore bundled in the jar is *borderline* [L04 P3 s.39, s.43]. `[added]` Keep real values out of VCS anyway: inject them at deploy time.
@@ -551,4 +611,6 @@ Triage with judgment. The course rated a DB password in `application.properties`
 - **ERR:** error messages, stack traces and verbose error configuration returned to clients. DATA-11 covers secrets written to *logs*, and DATA-07 covers comments and static content in pages.
 - **CFG:** vulnerable components and server-wide hardening, e.g. version banners set at the server level. DATA-13 records banners only as part of an information chain.
 - **MOB:** mobile platform storage (Keychain/Keystore) and app hardening.
+- **DESIGN:** DESIGN-17 owns the data-classification and retention *decision*; DATA-17 checks that deletion, retention and export are *implemented* in code. DATA-18 covers metadata in user files; the upload pipeline itself is FILE.
+- **AI:** when the AI module applies, personal data in prompts and LLM telemetry is AI-15 and model-provider keys in clients are AI-04; DATA-08/11/14 reference them.
 - **Report once:** when two checks fit, record the finding under the check that owns the root cause and reference the other check id.

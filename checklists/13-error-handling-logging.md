@@ -1,11 +1,11 @@
 ---
 id: ERR
 title: Error Handling, Logging & Monitoring
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L03 K5 Error Handling (s15 + notes), K2 unchecked return values (s10), K6 null dereference / unreleased resources (s17); L04 P1 s.44 (no DB error details), P2 s.8 (generic login failure), P3 s.40/s.43 (Fortify/LLM error-config findings), App s.13-16 (verbose errors), App s.18-22 (insufficient attack protection); L06 Fail Securely (S06-12..14), DiD detect (S06-10/11), Separation of Privileges/logs (S06-18); L08 information leakage (error.html, 4 verbose properties, dev vs prod); L09 slides 11, 31, 34 (status codes, GlobalExceptionHandler); L10 STRIDE R / R* (slides 31-33), Library T2/T11, SSH R (slides 95-96), FunnyMoney R10; L11 NIST repudiation example (slides 17-18), OWASP RR intrusion detection (slides 23, 36); Lab 2 attack 2 + urlDecode; Lab 3.3; Lab 7; Lab 9; Exam Q1a, Q1b, Q3, Q6
-standards: OWASP A05:2021; OWASP A09:2021; OWASP ASVS 4.0 V7 (Error Handling and Logging); CWE-209; CWE-497; CWE-215; CWE-636; CWE-248; CWE-390; CWE-396; CWE-252; CWE-476; CWE-204; CWE-778; CWE-532; CWE-117
+standards: OWASP A10:2025 Mishandling of Exceptional Conditions; OWASP A02:2025 Security Misconfiguration (A05:2021); OWASP A09:2025 Security Logging and Alerting Failures (A09:2021); OWASP ASVS 5.0 V16 Security Logging and Error Handling (4.0 V7); OWASP API4:2023, API10:2023; CWE-209; CWE-497; CWE-215; CWE-636; CWE-248; CWE-390; CWE-396; CWE-252; CWE-476; CWE-204; CWE-778; CWE-532; CWE-117; CWE-460; CWE-755; CWE-1088; CWE-400; CWE-770
 ---
 
 # Error Handling, Logging & Monitoring
@@ -36,7 +36,9 @@ review" scores 8 and "not logged" scores 9.
 2. **Enumerate exception handling.** List every `catch`/`except`/`rescue`/`recover`/`if err != nil`/
    `.catch(`. Grep for empty, broad and narrow catches. For each handler in security-relevant code
    (authn, authz, token/signature/MAC verification, payment, file and parsing code), write down the
-   state after the handler: deny, abort, propagate, or continue.
+   state after the handler: deny, abort, propagate, or continue. Also list outbound clients (HTTP, DB,
+   cache, SMTP, SDKs) with their timeout and retry settings (ERR-15), and the transaction boundaries
+   around multi-step writes (ERR-16).
 3. **Trace what reaches the client on error paths.** This includes exception messages, stack traces,
    SQL, paths, versions, and existence/ownership hints. Compare the variants for oracles.
 4. **Find raw-input parsing.** Look at index arithmetic, type conversions, decoders and protocol
@@ -54,7 +56,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-01 — Fail-open behaviour in error and exception paths of security decisions
 
-- **Classification:** Kingdom K5 Error Handling (violates the Fail Securely principle) · STRIDE E, S, T · CWE-636, CWE-280, CWE-390 · OWASP A04:2021 / A07:2021 · a *bug*, or a *flaw* when the fallback is designed in.
+- **Classification:** Kingdom K5 Error Handling (violates the Fail Securely principle) · STRIDE E, S, T · CWE-636, CWE-280, CWE-390, CWE-478, CWE-484 · OWASP A10:2025 Mishandling of Exceptional Conditions, A06:2025 Insecure Design (A04:2021) / A07:2025 Authentication Failures (A07:2021) · a *bug*, or a *flaw* when the fallback is designed in.
 - **Tier:** P1 — fail-open in security decisions, A10 core
 - **Course:**
   - L06 S06-12 (verbatim example): `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`. Any error during login grants admin access. Fix: initialize to deny and grant only on explicit success.
@@ -71,6 +73,7 @@ review" scores 8 and "not logged" scores 9.
   - Verification results computed but not enforced (status stored, processing continues).
   - Fallbacks when a dependency fails: auth server unreachable → allow; rate limiter or cache error → no limit; feature-flag service down → security feature off; `NoSuchAlgorithmException` → weaker algorithm (S06-14 downgrade); TLS error → retry with `verify=False` [added].
   - Error-path defaults that grant (a default role on exception, `getOrDefault(user, ADMIN)`).
+  - `switch`/`match` on security-relevant values (role, token type, algorithm, status) without a denying `default`, or with fall-through between cases (CWE-478, CWE-484; A10:2025). Policy engines and role mappings by design → DESIGN-03 `[added]`.
   - Libraries whose error return values are truthy:
     - PHP `openssl_verify()` returns `-1` on error, and `if (openssl_verify(...))` treats it as valid [added];
     - Go `jwt.Parse` returns a token together with an `err` that is ignored, and `token.Valid` is never checked [added].
@@ -112,7 +115,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-02 — Error details disclosed to clients (stack traces, exception messages, SQL, paths, versions)
 
-- **Classification:** Kingdom K5 Error Handling (leakage of internal information) · STRIDE I · CWE-209, CWE-497, CWE-211 · OWASP A05:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling (leakage of internal information) · STRIDE I · CWE-209, CWE-497, CWE-211 · OWASP A10:2025 Mishandling of Exceptional Conditions, A02:2025 Security Misconfiguration (A05:2021) · typically a *bug*.
 - **Tier:** P1 — stack traces to clients, quick, common
 - **Course:**
   - L03/s15: error messages "contain detailed internal information (system state, failed database queries, …)" that help attackers with subsequent attacks.
@@ -157,7 +160,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-03 — Debug and development error settings active in production
 
-- **Classification:** Kingdom K5 Error Handling / K* Environment (framework misconfiguration) · STRIDE I (E where debug consoles allow code execution) · CWE-215, CWE-209, CWE-489, CWE-1188 · OWASP A05:2021 · typically a *bug* (configuration).
+- **Classification:** Kingdom K5 Error Handling / K* Environment (framework misconfiguration) · STRIDE I (E where debug consoles allow code execution) · CWE-215, CWE-209, CWE-489, CWE-1188 · OWASP A10:2025 Mishandling of Exceptional Conditions, A02:2025 Security Misconfiguration (A05:2021) · typically a *bug* (configuration).
 - **Tier:** P1 — debug mode in production, frequently exploited
 - **Course:**
   - L08: the vulnerable configuration was `spring.web.error.whitelabel.enabled=false`, `include-exception=true`, `include-message=always`, `include-stacktrace=always`. Best practice: during development rename `error.html` to `_error.html` and add these four lines, and "**Don't forget to remove the four lines and to rename the error templates … in production!**" The course's own v03–v06 and v07/Lab 9 code still ships this dev state (code observation), so check the production profile.
@@ -202,7 +205,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-04 — Sensitive data in logs and debug output
 
-- **Classification:** Kingdom K5 Error Handling / K3 Security Features (privacy violation) · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2021 · typically a *bug*. It is a *flaw* if the logging design captures full requests.
+- **Classification:** Kingdom K5 Error Handling / K3 Security Features (privacy violation) · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *bug*. It is a *flaw* if the logging design captures full requests.
 - **Tier:** P1 — secrets in logs (shared with DATA-11)
 - **Course:**
   - Lab 7: `SLDecrypt` prints the secret key and IV (`"Key: " + Helpers.asHex(...)`), which is information disclosure outside the lab.
@@ -251,7 +254,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-05 — Unhandled exceptions on malformed input crash the service (DoS)
 
-- **Classification:** Kingdom K5 Error Handling (robustness) / K6 Code Quality (null dereference) · STRIDE D · CWE-248, CWE-755, CWE-476, CWE-20 · OWASP A04:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling (robustness) / K6 Code Quality (null dereference) · STRIDE D · CWE-248, CWE-755, CWE-476, CWE-20, CWE-369 · OWASP A10:2025 Mishandling of Exceptional Conditions, A06:2025 Insecure Design (A04:2021) · typically a *bug*.
 - **Tier:** P2 — crash on malformed input, availability
 - **Course:**
   - Lab 2 attack 2: an empty request `"\n"` makes `readLine()` return `""`, `indexOf(' ')` returns `-1`, and `substring(0, -1)` throws `StringIndexOutOfBoundsException`. `processRequest` catches only `IOException`, so the single-threaded server dies.
@@ -272,6 +275,7 @@ review" scores 8 and "not logged" scores 9.
   - Stream or EventEmitter `'error'` events without listeners (Node).
   - Null results dereferenced (`map.get(k).x`, `findById(id).get()`, `getParameter(...).length()`).
   - Resources not released on exception paths (K6 unreleased resources): streams, DB connections, file handles exhausted after repeated errors.
+  - Division or modulo by untrusted values: Java `ArithmeticException`, Python `ZeroDivisionError`, Go integer-divide panic, C# `DivideByZeroException` (CWE-369; A10:2025) `[added]`.
 - **Language hints:**
   - Java: `catch (IOException e)` around `substring/indexOf/Integer.parseInt/URLDecoder.decode`; `Thread` without `UncaughtExceptionHandler`; `new FileInputStream` without try-with-resources.
   - Node: `app.get('/x', async (req, res) => { … await … })` without try/catch in Express 4; `JSON.parse(body)` outside try; `stream.pipe()` without `on('error')`; `process.on('uncaughtException', () => {})` that keeps running in a corrupted state.
@@ -303,7 +307,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-06 — Central error handling and correct HTTP status semantics without detail leakage
 
-- **Classification:** Kingdom K5 Error Handling · STRIDE I, D · CWE-755, CWE-209, CWE-544 · OWASP A05:2021 · a *flaw* if there is no central handling, a *bug* for wrong mappings.
+- **Classification:** Kingdom K5 Error Handling · STRIDE I, D · CWE-755, CWE-209, CWE-544 · OWASP A10:2025 Mishandling of Exceptional Conditions, A02:2025 Security Misconfiguration (A05:2021) · a *flaw* if there is no central handling, a *bug* for wrong mappings.
 - **Tier:** P2 — central handler and status mapping, ASVS L2
 - **Course:**
   - L08: `templates/error.html` (and `error/404.html`, `error/500.html`) renders for all errors: `<h1>Error</h1><p>Something went wrong, please try again later.</p>`. A second line of defence.
@@ -346,7 +350,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-07 — Empty catch blocks and silently swallowed errors
 
-- **Classification:** Kingdom K5 Error Handling (empty catch block) · STRIDE D, T (inconsistent state), E (if the security step is silently skipped) · CWE-1069, CWE-390 · OWASP A09:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling (empty catch block) · STRIDE D, T (inconsistent state), E (if the security step is silently skipped) · CWE-1069, CWE-390 · OWASP A10:2025 Mishandling of Exceptional Conditions, A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *bug*.
 - **Tier:** P2 — swallowed errors need impact tracing
 - **Course:**
   - L03/s15: "Ignoring exceptions may result in unexpected program behavior (similar to ignoring return values → program may crash / availability problems)".
@@ -386,7 +390,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-08 — Overly broad catch hides distinct failures
 
-- **Classification:** Kingdom K5 Error Handling (overly broad catch) · STRIDE D, E (when a security exception is "handled" like a benign one) · CWE-396, CWE-397 · OWASP A04:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling (overly broad catch) · STRIDE D, E (when a security exception is "handled" like a benign one) · CWE-396, CWE-397 · OWASP A10:2025 Mishandling of Exceptional Conditions, A06:2025 Insecure Design (A04:2021) · typically a *bug*.
 - **Tier:** P2 — broad catch hiding security exceptions
 - **Course:**
   - L03/s15 notes: catching the base class (Java `Exception`) means that when the try block is later extended, newly thrown exceptions "are already «handled» by the existing catch block" and "might not get the attention they should get". They may need very different treatment.
@@ -417,7 +421,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-09 — Unchecked return values and unhandled null results (non-C code)
 
-- **Classification:** Kingdom K2 API Abuse (unchecked return values, L03/s10) / K6 Code Quality (null dereference, L03/s17) · STRIDE D, T, E · CWE-252, CWE-253, CWE-476, CWE-690 · OWASP A04:2021 · typically a *bug*.
+- **Classification:** Kingdom K2 API Abuse (unchecked return values, L03/s10) / K6 Code Quality (null dereference, L03/s17) · STRIDE D, T, E · CWE-252, CWE-253, CWE-476, CWE-690 · OWASP A10:2025 Mishandling of Exceptional Conditions, A06:2025 Insecure Design (A04:2021) · typically a *bug*.
 - **Tier:** P2 — unchecked returns in managed code
 - **Course:**
   - L03/s10: "Ignoring the return value of a function means that unexpected situations will be overlooked during runtime". The typical root cause of a null dereference → crash (L03/s17 notes).
@@ -461,7 +465,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-10 — Error responses act as oracles (distinguishable failures)
 
-- **Classification:** Kingdom K5 Error Handling (leakage via error behaviour) · STRIDE I · CWE-204, CWE-203, CWE-209 · OWASP A04:2021 / A07:2021 · typically a *bug*.
+- **Classification:** Kingdom K5 Error Handling (leakage via error behaviour) · STRIDE I · CWE-204, CWE-203, CWE-209 · OWASP A06:2025 Insecure Design (A04:2021) / A07:2025 Authentication Failures (A07:2021) · typically a *bug*.
 - **Tier:** P2 — error oracles need response comparison
 - **Course:**
   - Lab 3.3 (blind SQLi): the API returns `Invalid user or password` when a row was found and `Error during login` when none was found. The UI showed the same text for both, but the **API response differed**, which gave a boolean oracle. Fix: generic, identical error responses.
@@ -504,7 +508,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-11 — Security event logging for accountability and non-repudiation
 
-- **Classification:** Kingdom K5 Error Handling (logging) / K3 Security Features · STRIDE R · CWE-778, CWE-223, CWE-779 · OWASP A09:2021 · typically a *flaw* (missing requirement or control).
+- **Classification:** Kingdom K5 Error Handling (logging) / K3 Security Features · STRIDE R · CWE-778, CWE-223, CWE-779 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *flaw* (missing requirement or control).
 - **Tier:** P2 — security event logging, ASVS L2
 - **Course:**
   - L10 STRIDE R (slides 31–33): repudiation "exists if an attacker can deny having performed an action because there's no evidence to link the action to the attacker". Example: an e-banking admin raises his own balance and deletes the log traces.
@@ -525,6 +529,10 @@ review" scores 8 and "not logged" scores 9.
   - Shared or generic accounts. Background jobs acting without an identity.
   - Audit records written outside the transaction (the change succeeds, the audit write fails silently → ERR-07).
   - `System.out.println`/`print` used instead of a logger.
+  - Timestamps without a time zone: they must be UTC or carry an explicit offset (ASVS 5.0 16.2.2) `[added]`.
+  - Failures of security controls themselves not logged: backend TLS handshake errors, decryption or MAC failures, key-loading errors (16.3.4) `[added]`.
+  - At higher assurance (ASVS L3): every authorization decision and every read of sensitive data, not only failures (16.3.2) `[added]`.
+  - Inconsistent event names. A shared vocabulary such as the OWASP Logging Vocabulary (`authn_login_fail`, `authz_fail`, `crypt_decrypt_fail`, `sensitive_read`) makes alerting possible. Projects hosting MCP servers or tool-calling LLMs also log its MCP events (`prompt_injection`, `tool_poisoning`, `resource_exhaustion`) `[added]`.
 - **Language hints:**
   - Java: SLF4J/Logback/Log4j2; Spring Security `AuthenticationSuccessEvent`/`AbstractAuthenticationFailureEvent` listeners (`@EventListener`), `AuthorizationDeniedEvent` (Spring Security 6) [added]; Lab 9 `CustomAuthFailureHandler`/`CustomAuthSuccessHandler` as hook points; Hibernate Envers / Spring Data auditing for data changes.
   - Node: winston/pino/bunyan; Passport `verify` callbacks; audit middleware after authz.
@@ -535,7 +543,7 @@ review" scores 8 and "not logged" scores 9.
   - Ruby: `Rails.logger`; Devise/Warden hooks `after_authentication`, `before_failure`; `paper_trail`/`audited` gems.
 - **Pass criteria:**
   - The security events listed above are logged with who/what/when/where/outcome.
-  - Identities are individual and server-derived. Timestamps are reliable.
+  - Identities are individual and server-derived. Timestamps are reliable and in UTC or with an offset.
   - Logs are structured enough to search.
   - High-risk changes leave an audit trail that the actor cannot alter (see ERR-13).
 - **Verify before reporting:**
@@ -558,7 +566,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-12 — Log integrity: forged entries, log-viewer and lookup injection (write-site injection → INJ-15)
 
-- **Classification:** Kingdom K1 Input Validation and Representation (7PK "Log Forging" [added]) · STRIDE R, T (forged entries), I/E (log viewers, lookups) · CWE-117, CWE-93, CWE-74 · OWASP A09:2021 · typically a *bug*.
+- **Classification:** Kingdom K1 Input Validation and Representation (7PK "Log Forging" [added]) · STRIDE R, T (forged entries), I/E (log viewers, lookups) · CWE-117, CWE-93, CWE-74 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *bug*.
 - **Tier:** P2 — log injection, ASVS L2
 - **Course:**
   - L10: repudiation through a process means "flaws in the process that allow log manipulation (input validation allows writing arbitrary files, including logs)".
@@ -597,7 +605,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-13 — Log integrity, protection, separation and capacity
 
-- **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE R, T, I, D (for the log data store, R*) · CWE-779, CWE-532, CWE-732, CWE-400 · OWASP A09:2021 · typically a *flaw* (design/deployment).
+- **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE R, T, I, D (for the log data store, R*) · CWE-779, CWE-532, CWE-732, CWE-400 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · typically a *flaw* (design/deployment).
 - **Tier:** P2 — log protection, mostly configuration, ASVS L2
 - **Course:**
   - L10 STRIDE-per-element (slide 33): "If the data store contains logging or audit data, repudiation is a potential threat because by manipulating the data, the attacker could cover his tracks". D on data stores: "exhausting a log file by triggering many entries".
@@ -611,7 +619,9 @@ review" scores 8 and "not logged" scores 9.
   - Log files inside the web root or static dirs (served to the Internet), world-readable or world-writable log files.
   - Logs only on the local host, not shipped to a separate collector (syslog/SIEM).
   - No rotation or size cap (unbounded file appenders, debug level in prod) → disk exhaustion. No retention policy.
-  - The logging failure path: what happens when the log disk is full? Silent drop (accountability gap) vs crash (DoS).
+  - The logging failure path: what happens when the log disk is full or the collector is unreachable? Silent drop (accountability gap) vs crash (DoS). Neither is acceptable: dropped events must at least be counted or alerted `[added]`.
+  - Undocumented log destinations, e.g. a log SaaS or error tracker that receives log lines nobody listed (ASVS 5.0 16.2.3) `[added]`.
+  - Free-text formats the collector cannot parse reliably instead of a structured format (16.2.4) `[added]`.
 - **Language hints:**
   - Java: Logback `FileAppender` without `RollingFileAppender` + `SizeAndTimeBasedRollingPolicy`/`totalSizeCap`; Spring Boot `logging.file.name` without `logging.logback.rollingpolicy.max-file-size/total-size-cap`; Log4j2 `RollingFileAppender`, `SyslogAppender`.
   - Node: pino transports, `rotating-file-stream`, winston `maxsize/maxFiles`.
@@ -625,6 +635,7 @@ review" scores 8 and "not logged" scores 9.
   - Logs are written by a dedicated identity with append-only/write access.
   - They are not readable over the web.
   - They are rotated with size caps.
+  - Every destination is documented, the format is structured, and a logging failure neither crashes the application nor drops events silently `[added]`.
   - Security and audit logs are forwarded to a separate host or service the application admins cannot alter.
   - Audit tables are protected from modification by the actors being audited (separation of privileges).
 - **Verify before reporting:** the log-shipping and SIEM setup is usually outside the repo, so mark `not_verified` and state what the code does locally. Check container stdout logging, where the platform collects logs (shipping exists, but confirm retention and access).
@@ -639,7 +650,7 @@ review" scores 8 and "not logged" scores 9.
 
 ### ERR-14 — Monitoring, alerting and attack detection/response
 
-- **Classification:** Kingdom K5 Error Handling / K* Environment (security operations) · STRIDE R (detection), plus all categories indirectly · CWE-778, CWE-223 · OWASP A09:2021 · a *flaw* (missing detect/respond controls).
+- **Classification:** Kingdom K5 Error Handling / K* Environment (security operations) · STRIDE R (detection), plus all categories indirectly · CWE-778, CWE-223 · OWASP A09:2025 Security Logging and Alerting Failures (A09:2021) · a *flaw* (missing detect/respond controls).
 - **Tier:** P2 — alerting is the A09:2025 focus; often not_verified
 - **Course:**
   - L11 OWASP RR "Intrusion detection" factor (slide 23): active detection in the application (1), logged and reviewed (3), logged without review (8), not logged (9).
@@ -655,6 +666,9 @@ review" scores 8 and "not logged" scores 9.
   - Alerts on critical business changes (salary/payout/role changes).
   - Automated responses (temporary block, session invalidation, step-up auth) that do not create permanent-lockout DoS (L04 P2 s.8: don't block accounts permanently; AUTH module).
   - Documentation or config of log review / SIEM rules in the repo (`alerts.yml`, Prometheus rules, Sentry/Datadog monitors).
+  - Alert rules tied to use cases, with a playbook or runbook for the response (A09:2025: "great logging with no alerting is of minimal value") `[added]`.
+  - Honeytokens: canary accounts, API keys or records whose use raises an alert (A09:2025) `[added]`.
+  - An alert when monitoring or logging is switched off (`sys_monitor_disabled`), and repeated errors summarised instead of flooding the channel `[added]`.
 - **Language hints:**
   - Java: Micrometer counters in auth handlers, Spring Boot Actuator `AuditEventRepository` [added], OWASP AppSensor.
   - Node: `prom-client` counters, Sentry `captureMessage` on security events.
@@ -667,6 +681,7 @@ review" scores 8 and "not logged" scores 9.
   - Security-relevant events feed a monitored channel with alert thresholds (at least failed-login bursts and critical data or privilege changes).
   - Someone or something reviews them: active in-app detection, or logged + reviewed.
   - Response actions are temporary and abuse-resistant.
+  - Each alert rule has a documented response (owner or playbook) `[added]`.
 - **Verify before reporting:** most of this lives outside the code (SIEM, on-call). If the repo shows events being emitted but not where they go, mark `partial`/`not_verified` and list the emitted events. Do not mark `fail` solely because the ops tooling is not in the repo. Do flag missing *emission* of events in code.
 - **Secure pattern:** emit structured security events (ERR-11) → central collector → alert rules (N failed logins per user/IP per minute; any role change; salary/payout modification → notify the owner, as in L11 slide 36) + in-app response for impossible input (L04 App s.21).
 - **Insufficient fixes / anti-patterns:**
@@ -680,6 +695,56 @@ review" scores 8 and "not logged" scores 9.
   - Avoid alert floods (thresholds) and avoid logging secrets in alerts (ERR-04).
   - Automated blocking must not lock out legitimate users permanently.
   - Regression tests: simulate N failed logins and a role change, then assert the metric or alert event is emitted.
+
+### ERR-15 — Outbound dependency calls bounded: timeouts, retries, circuit breaking, safe degradation `[added]`
+
+- **Classification:** Kingdom K5 Error Handling (robustness) / K6 Code Quality (unreleased resources) · STRIDE D · CWE-1088, CWE-400, CWE-770 · OWASP A10:2025 Mishandling of Exceptional Conditions, API4:2023, API10:2023 · OWASP ASVS 5.0 16.5.2, 13.1.2, 13.1.3 · typically a *bug*, or a *flaw* when no failure mode is designed for a critical dependency.
+- **Tier:** P2 — common availability flaw that needs knowledge of client-library defaults
+- **Course:** `[added]`. It extends Lab 2 (one stuck or crashing request stops a single-threaded server) and Fail Securely (S06-12..14: a failing dependency must not compromise security) to outbound calls. Mention this provenance in findings.
+- **Applies when:** the code calls other services: HTTP APIs, databases, caches, message brokers, SMTP, cloud SDKs, model or LLM endpoints.
+  - A fallback on timeout that skips a security control is ERR-01 (or DESIGN-03 when designed in). Unbounded *inbound* input is VAL/FILE-14/MEM-11.
+- **Look for:**
+  - Clients without timeouts: Python `requests.*` without `timeout=` (waits forever); Go `http.Client{}` or `http.Get` (timeout 0); Node `fetch` without `AbortSignal.timeout`, axios with the default `timeout: 0`; Java `HttpClient` without `connectTimeout` and a request `timeout`, `RestTemplate` without a configured request factory; DB, Redis or SMTP clients without connect, socket or statement timeouts.
+  - Retry loops without a maximum, back-off or jitter; retries of non-idempotent calls (double charge → RACE-05); retries in several layers that multiply the load.
+  - Unbounded connection or thread pools, or undefined behaviour on pool exhaustion; one slow dependency can occupy all workers (no bulkhead, no circuit breaker).
+  - Responses read without a size cap: `res.text()`, `response.read()`, `io.ReadAll(resp.Body)`, `response.content` from third-party or user-chosen endpoints.
+  - No defined degraded mode: what does the caller do on timeout or 5xx?
+- **Language hints:** Python `requests.get(u, timeout=(3, 10))`, `httpx.Timeout`, `tenacity` `stop_after_attempt` + `wait_exponential_jitter` · Java `HttpClient.newBuilder().connectTimeout(…)`, `HttpRequest.Builder.timeout`, Resilience4j `CircuitBreaker`/`Bulkhead`/`TimeLimiter`, HikariCP `connectionTimeout` · Node `fetch(u, { signal: AbortSignal.timeout(5000) })`, axios `timeout`, `p-retry` `retries` · Go `http.Client{Timeout: …}`, `context.WithTimeout`, `io.LimitReader` · C# `HttpClient.Timeout`, Polly / `AddStandardResilienceHandler` · Ruby `Net::HTTP` `open_timeout`/`read_timeout`, Faraday `timeout`.
+- **Pass criteria:**
+  - Every outbound call has connect and read timeouts shorter than the caller's own deadline.
+  - Retries are bounded, back off with jitter and apply only to idempotent operations (or carry an idempotency key).
+  - Pools and response sizes are capped.
+  - The failure mode of each critical dependency is defined: it fails closed for security decisions and returns a clear error (503) instead of hanging.
+- **Verify before reporting:** a shared client factory or framework may set defaults (read the factory, not only the call site). A gateway or service mesh may enforce timeouts outside the repo; then mark `partial` and state the assumption. Batch jobs with no user waiting rate lower.
+- **Secure pattern:** one configured client per dependency with explicit timeouts, a bounded pool, a circuit breaker and a retry policy for idempotent calls only; streaming with a byte cap (`io.LimitReader`); a documented fallback that degrades functionality, not security.
+- **Insufficient fixes / anti-patterns:** a connect timeout only (the read can still hang); infinite retries "for resilience"; catching the timeout and retrying in a tight loop; a bigger thread pool instead of bounded calls ("only moves the limit", Lab 2).
+- **Rating hints:** an attacker can make the application call a slow or huge endpoint (user-supplied URL, webhook target, expensive LLM request) and exhaust workers → medium/high (availability, cost). An internal dependency without timeouts → low/medium (needs an outage).
+- **Fix constraints (for remediation tasks):** derive timeouts from observed latencies so that legitimate slow calls still succeed; keep idempotency semantics. Tests with a stub that never answers, answers slowly or returns a huge body, asserting a bounded error response and free workers.
+
+### ERR-16 — Exception paths leave consistent state: rollback, compensation, cleanup `[added]`
+
+- **Classification:** Kingdom K5 Error Handling / K6 Code Quality (unreleased resources [L03/s17]) · STRIDE T, D · CWE-460, CWE-755, CWE-459, CWE-404 · OWASP A10:2025 Mishandling of Exceptional Conditions · OWASP ASVS 5.0 2.3.3, 16.5.3 · typically a *bug*, or a *flaw* when multi-step changes have no transaction concept.
+- **Tier:** P2 — ASVS L2 with integrity impact; needs framework transaction semantics
+- **Course:** Fail Securely (S06-12..14) and the partial failure "debit without credit" (DESIGN-03); unreleased resources as K6 [L03/s17]. The framework-specific rollback traps are `[added]`.
+- **Applies when:** the code performs multi-step writes, holds locks or temporary resources, or triggers external side effects together with database changes.
+  - Partial state caused by concurrent requests → RACE-03/05. Designed fallbacks → DESIGN-03. Leaks after repeated errors without a consistency problem → ERR-05 / MEM-11.
+- **Look for:**
+  - Multi-step writes outside one transaction: debit and credit, order and stock, user and role rows.
+  - Status flags set first and not reset on exception (`processing = true`, `locked_until`, `status = 'PENDING'`), leaving stuck records that block the user or the job (DoS).
+  - Framework traps: Spring `@Transactional` commits on checked exceptions unless `rollbackFor` is set, and self-invocation bypasses the proxy; a `catch` that swallows the error inside a transactional method, so the commit proceeds; `try/except` inside Django `transaction.atomic()` without a nested atomic block; a SQLAlchemy session not rolled back after an error; Sequelize, Prisma or TypeORM calls not passed the transaction; Go `tx.Rollback()` missing on error paths.
+  - External side effects (payment capture, e-mail, file write, third-party API) performed before the commit, without compensation, outbox or idempotency key.
+  - Locks, semaphores, temp files or partially written files not released or removed in `finally`/`with`/`defer`/RAII.
+- **Language hints:** Java `@Transactional(rollbackFor = Exception.class)`, `TransactionTemplate` · Python Django `with transaction.atomic():`, `transaction.on_commit(...)`, SQLAlchemy `with Session.begin():` · Node Prisma `$transaction(async (tx) => …)`, Sequelize `sequelize.transaction(async (t) => …)` with `{ transaction: t }` on every call · Go `defer tx.Rollback()` right after `Begin`, then `tx.Commit()` · C# `await using var tx = await db.Database.BeginTransactionAsync()` · Ruby `ActiveRecord::Base.transaction`, `after_commit` · files: write to a temp name, then atomic `rename`.
+- **Pass criteria:**
+  - Money- or security-relevant operations are atomic or explicitly compensated, and any exception causes rollback.
+  - Cleanup is guaranteed in `finally`/`with`/`defer`/RAII.
+  - External side effects run after the commit (outbox, `on_commit`) or are idempotent.
+  - Partial state never counts as success.
+- **Verify before reporting:** is the whole call chain inside a transaction opened higher up (service layer, `ATOMIC_REQUESTS`, middleware)? Does a constraint or a reconciliation job repair the partial state? Can an attacker trigger the exception between the steps (an invalid second item, an oversized field)?
+- **Secure pattern:** one transaction per business operation with rollback on every exception; state flags set inside the same transaction; a transactional outbox for external effects; `try { … } finally { release(); }`.
+- **Insufficient fixes / anti-patterns:** catching and logging inside the transaction and continuing; manual "undo" code that can itself fail without retry; relying on the client to retry the whole flow.
+- **Rating hints:** attacker-triggerable partial state with financial or authorization effect (credit without debit, role granted without audit record) → high. Stuck records that block one user → low/medium. Leftover temp files → low.
+- **Fix constraints (for remediation tasks):** keep the API contract and the transaction boundaries callers rely on. Tests that make the second step throw (mock or invalid data) and assert that no partial row, flag or side effect remains.
 
 ## Course lessons & pitfalls (quick reference)
 - **Generic message to the client, details in the server log.** "Only a standard error page, no matter what happened" (L04 App s.16). Error pages are the second line of defence; also fix the code that throws, e.g. catch `DataAccessException` (L08).
@@ -716,3 +781,4 @@ review" scores 8 and "not logged" scores 9.
   - Server version banners, security headers and vulnerable logging-library versions (CFG-12; except the Log4Shell lookup behaviour noted in ERR-12).
   - Debug and verbose-error toggles are shared with CFG-01, and verbose-logging toggles with CFG-02 (report once).
   - Deadlocks and concurrency DoS are RACE-13.
+- **ERR-15 / ERR-16:** outbound dependency calls (timeouts, retries, pools, response size) are ERR-15; unbounded handling of *inbound* input is VAL/FILE-14/MEM-11. Rollback and cleanup after exceptions is ERR-16; partial state caused by concurrent requests is RACE-03/05, designed fallbacks and degraded modes are DESIGN-03. A timeout fallback that skips a security control is ERR-01.

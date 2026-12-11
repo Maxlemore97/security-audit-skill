@@ -1,11 +1,11 @@
 ---
 id: DESIGN
 title: Security Design Principles, Threat Model and Design Flaws
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L01/s4-5, s24-29 (CIA, bug vs flaw, vulnerability, threat, risk; Planet Poker); L02/s9-16 (security requirements, threat modeling, security design/controls, code review finds ~50%); L03 K2 wrong security assumptions (s.11), K3, K7 (s.18); L04 P3 s.45 (logic flaws, negative quantities), App s.18-22; L06 S06-2..30 (the 10 Fundamental Security Principles); L07/Lab 7 (unauthenticated schemes, replay); L08/L09 (server-side prices, UI hiding is not access control, alternate-path bypass); L10 (5-step process, assets, DFD, trust boundaries, STRIDE per element, threat agents, attack trees, abuse cases, University Library, FunnyMoney); L11 (NIST 800-30, OWASP RR, risk treatment, black swans, 4-eyes example); Lab 1.2/1.3; Lab 2; Lab 5.3; Lab 8 Ch4/Ch7; Lab 9; Exam Q3, Q4b, Q5, Q6b
-standards: OWASP A04:2021 Insecure Design; OWASP API6:2023; OWASP ASVS V1 (Architecture); OWASP SAMM Threat Assessment; CWE-657; CWE-840; CWE-693
+standards: OWASP A06:2025 Insecure Design (A04:2021); OWASP API6:2023; OWASP ASVS 5.0 V2 Validation and Business Logic, V15 Secure Coding and Architecture, documentation requirements in V2/V5/V11/V13/V14/V15/V16 (4.0 V1 Architecture); OWASP SAMM Threat Assessment; CWE-657; CWE-840; CWE-693
 ---
 
 # Security Design Principles, Threat Model and Design Flaws
@@ -58,7 +58,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-01 — Secure the Weakest Link
 
-- **Classification:** Kingdom of the weak component (often K3 Security Features) · STRIDE all · CWE-657 · OWASP A04:2021 · *flaw*
+- **Classification:** Kingdom of the weak component (often K3 Security Features) · STRIDE all · CWE-657 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P2 — weaker alternate paths need system view
 - **Course:** S06-5/6: "The overall security is determined by the weakest component"; components include client, network, servers, database and **people and processes** (users, administrators, support personnel, support processes); "security is not an «average value» over all the security measures". Method: threat modeling + pentests + risk analysis; "address the highest risks first and not the ones that are easy to mitigate". E-shop example: `Server:` header (Low), no password policy + unlimited login attempts (High), customers see shop statistics (Medium) → fix the password weakness first. L10: "The attacker just needs ONE working attack point" (nine ways to steal stored cards, incl. backups, the repository, bribing the DBA).
 - **Applies when:** always.
@@ -75,7 +75,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-02 — Defense in Depth
 
-- **Classification:** K3 Security Features · STRIDE all · CWE-693, CWE-657 · OWASP A04:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE all · CWE-693, CWE-657 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P3 — layered controls, defence in depth
 - **Course:** S06-7..11: "risks should be managed with multiple diverse defensive strategies"; misconception — many measures is **not** DiD; DiD means "more than one security measure to protect from specific attacks" (locked room + disk encryption = DiD; TLS + packet filter + hardening ≠ DiD); think beyond prevention: **prevent / detect / contain / recover** (online password guessing: quality rules + delay / log monitoring / lock accounts, block IPs / force password change); network example: cleartext internal traffic and "soft" internal servers = one layer only; diversity in defense. L10 (deriving requirements): STRIDE leads to DiD — prevent each threat "without relying on requirements written for other threats" (strong admin passwords **and** admins without root). L08: URL rules + `@PreAuthorize`; CSRF token + SameSite; least-privilege DB user. Lab 9: DB grants stopped an over-posting UPDATE. App s.10 / Exam Q4c: card data encrypted in the app with the key in the file system → a DB-only compromise yields ciphertext.
 - **Applies when:** always.
@@ -92,7 +92,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-03 — Fail Securely
 
-- **Classification:** K5 Error Handling · STRIDE E, S, T · CWE-636, CWE-755, CWE-757 · OWASP A04:2021 · *flaw* when the fallback is designed, *bug* when one handler is wrong
+- **Classification:** K5 Error Handling · STRIDE E, S, T · CWE-636, CWE-755, CWE-757 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw* when the fallback is designed, *bug* when one handler is wrong
 - **Tier:** P2 — designed fallbacks; ERR-01 covers the basics
 - **Course:** S06-12..14: "a failure (which will happen in complex systems) must not compromise the security of the system"; violations come from poor code (`boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`), poor operational procedures ("keep things running at all costs": the spare firewall set to "let through everything") and poor configuration/downgrades (NTLM→LM, TLS 1.2→SSL 3.0/POODLE, 4G→GSM); credit-card imprinter as offline fallback. L10 drill-down (slide 29): "omit the password parameter" and the code fails into an insecure state. Exam Q3: if the authorization check or a backend errors, **deny** the trade.
 - **Applies when:** always.
@@ -112,7 +112,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-04 — Principle of Least Privilege
 
-- **Classification:** K3 Security Features · STRIDE E · CWE-250, CWE-269, CWE-272 · OWASP A04:2021, A01:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE E · CWE-250, CWE-269, CWE-272 · OWASP A06:2025 Insecure Design (A04:2021), A01:2025 Broken Access Control (A01:2021) · *flaw*
 - **Tier:** P2 — least privilege across components, configuration
 - **Course:** S06-15/16: "A user or program should be given the least amount of privileges necessary to accomplish a task"; often violated because it "makes things easier"; bad examples: programs with full rights; all user groups' functionality in one web app (a customer reaches shop-admin functions via any access-control bug → for critical applications split admin functions into a separate application restricted to internal/VPN access); employees with local admin rights; good example Postfix. L02/s14, L10 slide 62 (separate admin web app sharing only the DB). L10 library R9 ("The web application must not directly access the underlying operating system ... don't use classes such as `Files` or `Runtime`"), R10, R13. Exam Q3 example: app server gets only minimal file-access privileges.
 - **Applies when:** always. Deployment-level privilege (DB grants, process/container user, file permissions) → CFG-05/CFG-06/FILE-11; here: roles, components, tokens, integrations, admin functionality.
@@ -121,6 +121,7 @@ location where the principle is met or violated, and uses the principle's exact 
   - Admin functionality: `/admin/**` in the same deployable, same login and same Internet exposure as customer functions; admins authenticating with a password only (L10 iteration example → second factor + separate admin application).
   - Tokens/integrations: requested OAuth scopes (`admin:org`, full Drive/Graph scopes), cloud SDK clients with admin credentials, one shared API key for all integrations, read-write tokens where read-only suffices, service tokens without expiry.
   - Component capabilities: web tier invoking OS commands or arbitrary file access (`Runtime.exec`, `ProcessBuilder`, `child_process`, `subprocess`, `os.system`, file APIs with request data) without need; microservices holding credentials for other services' schemas.
+  - Risky components and dangerous functions in the main process with full rights: document, image and media converters, template or script engines, native parsers, plugin hosts, LLM tool execution. They belong in a sandbox, a separate low-privilege service or a container (ASVS 5.0 15.1.4, 15.1.5, 15.2.5) `[added]`.
 - **Pass criteria:** each role, component and token has the minimal rights for its task; admin functionality isolated in proportion to its criticality; no direct OS access from the web tier unless required and constrained.
 - **Verify before reporting:** business necessity (a small internal tool may bundle admin features); isolation via VPN/network outside the repo → assumption. Missing role checks on single routes → AUTHZ-02; privilege escalation via account management → AUTHZ-11.
 - **Secure pattern:** separate admin application reachable only from the admin network/VPN (course); fine-grained permissions; scoped, expiring tokens.
@@ -130,7 +131,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-05 — Separation of Privileges (four-eyes) and insider threats
 
-- **Classification:** K3 Security Features · STRIDE E, R, T · CWE-654, CWE-284 · OWASP A04:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE E, R, T · CWE-654, CWE-284 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P3 — four-eyes, ASVS L3 (2.3.5)
 - **Course:** S06-17..19: prevent "that a single user can carry out and conceal an action (or an attack) completely on his own" → four-eyes principle; separate the entity that **approves**, the one that **carries out** and the one that **monitors**; e-banking transfers ≥ 10'000 CHF checked by a manager — "can usually easily be integrated into the application code"; developers must not deploy to production; DBA ≠ OS root, logs writable only by the DBMS user; backup-admin separation. Least privilege (limit damage) ≠ separation of privileges (prevent the attack). L10: "Don't forget insiders"; insiders "often just abuse legitimate access"; requirement refinement "A 4-eyes principle ... must be used for highly security-critical activities". L11 slide 36: 4-eyes for salary changes lowers Opportunity 7→2; an automatic e-mail to HR on every change lowers Intrusion detection 9→1. Exam Q3: dual control for high-value trades.
 - **Applies when:** the system has critical operations (money, privileges, sensitive data, security configuration) or privileged staff roles.
@@ -148,7 +149,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-06 — Secure by Default
 
-- **Classification:** K3 Security Features · STRIDE E, I · CWE-1188, CWE-276, CWE-453 · OWASP A04:2021, A05:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE E, I · CWE-1188, CWE-276, CWE-453 · OWASP A06:2025 Insecure Design (A04:2021), A02:2025 Security Misconfiguration (A05:2021) · *flaw*
 - **Tier:** P2 — insecure defaults need configuration review
 - **Course:** S06-20: "Programs and operating systems should be implemented / delivered / installed with secure default configurations": 2FA on by default; TLS libraries only secure versions; **new users get minimal rights by default**; **no default passwords**, force a change on initial configuration. Review questions: what role does a new user or API key get when none is specified? are security flags off by default? does the code rely on insecure library defaults (`Cipher.getInstance("AES")` → ECB)? L08: `.anyRequest().denyAll()` is the "secure default behavior, in case something was forgotten above". Exam Q3: new employee accounts start without trading rights.
 - **Applies when:** always. Explicit opt-outs of framework defaults → CFG-07; here: defaults of the application's own features and data model.
@@ -168,7 +169,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-07 — Minimize Attack Surface
 
-- **Classification:** K* Environment / K6 Code Quality (leftover code) · STRIDE all · CWE-657, CWE-749, CWE-1164 · OWASP A04:2021, A05:2021 · *flaw*
+- **Classification:** K* Environment / K6 Code Quality (leftover code) · STRIDE all · CWE-657, CWE-749, CWE-1164 · OWASP A06:2025 Insecure Design (A04:2021), A02:2025 Security Misconfiguration (A05:2021) · *flaw*
 - **Tier:** P2 — attack surface, leftover functions, ASVS L2
 - **Course:** S06-21: the attack surface is "the sum of the different points where an attacker can try to perform his attacks" — ports, APIs, forms, "basically any piece of code on a system that can somehow be reached by an attacker (directly or indirectly)"; develop only necessary features ("fewer features → less code → smaller attack surface"); turn off rarely used features; install only necessary software; firewall internal services; "Complexity is the Enemy of Security". L04 P1 s.8: every request carrying user-chosen data is attack surface, also for mobile backends; App s.31: APIs are often less well protected. Lab 9 Task 2.1: the framework's default endpoint stayed reachable and bypassed validation. Labs: prefer simpler formats (JSON over XML).
 - **Applies when:** always.
@@ -187,7 +188,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-08 — Keep Security Simple
 
-- **Classification:** K3 Security Features · STRIDE all · CWE-657, CWE-1220 · OWASP A04:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE all · CWE-657, CWE-1220 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P3 — complexity judgement, low direct evidence
 - **Course:** S06-22..26: security "as simple as possible and only as complex as necessary"; simple to use securely — don't expect users to be security experts; "Don't give the users the option to circumvent security"; re-use proven components (protocols, crypto, frameworks, memory-safe languages); **"Implement security-critical functions only once and place them in easily identifiable components ... single `checkPassword()` or `checkAccess()`"** — "when access control is spread throughout the code in different ways, the probability of vulnerabilities rises significantly"; don't let users turn off important features (no 2FA opt-out); enforce password quality + strength meter; offer only secure options (macOS ≥ 2048-bit RSA vs GPG allowing 1024); no temporary circumvention (~50% click through certificate warnings). L02/s14, L03 K3: without an early access-control requirement it "will be done differently in different areas of the application and it's almost guaranteed that this will lead to security problems". L08: use the framework's mechanism — "much less code must be written". Lab 9: "implementing security features can be tricky". Exam Q3: one central authentication/authorization mechanism.
 - **Applies when:** always.
@@ -206,7 +207,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-09 — Avoid Security by Obscurity
 
-- **Classification:** K7 Encapsulation (client-side security decisions) / K3 Security Features · STRIDE I, E, S · CWE-656, CWE-602 · OWASP A04:2021 · *flaw*
+- **Classification:** K7 Encapsulation (client-side security decisions) / K3 Security Features · STRIDE I, E, S · CWE-656, CWE-602 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P2 — client-side secrets and decisions
 - **Course:** S06-27/28: "the security of the system mainly relies on the secrecy of the design or implementation"; reverse engineering makes it fail; "Hiding a secret such as a cryptographic key in a code binary is virtually impossible"; obfuscation only raises the effort; failures: DVD CSS, copy protection, **root/jailbreak detection**; "virtually any security mechanism integrated in software components that are installed on the device of users ... can be defeated"; test: "**If I were publishing the entire design and source code of my software, would it still be secure?**"; obscurity is acceptable only on top of real security. L04 P3 s.5 notes, App s.31: assume the attacker knows all URLs and API details. L03/s18 (K7): authorization state in hidden fields. Lab 5.2: guessable IDs instead of authorization. FunnyMoney R6: obfuscation only as an additional measure.
 - **Applies when:** always.
@@ -225,7 +226,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-10 — Don't Trust User Input and Services
 
-- **Classification:** K1 Input Validation and Representation · STRIDE T, I, E · CWE-20, CWE-602, CWE-1173 · OWASP A04:2021, A03:2021 · *flaw* when no validation architecture exists ("Input validation is missing entirely → design flaw", L01 notes); a missing check on one field is a *bug* for VAL
+- **Classification:** K1 Input Validation and Representation · STRIDE T, I, E · CWE-20, CWE-602, CWE-1173 · OWASP A06:2025 Insecure Design (A04:2021), A05:2025 Injection (A03:2021) · *flaw* when no validation architecture exists ("Input validation is missing entirely → design flaw", L01 notes); a missing check on one field is a *bug* for VAL
 - **Tier:** P1 — server-side validation architecture, ASVS L1
 - **Course:** S06-29/30: "Don't implicitly trust the received data and always consider it potentially harmful" — "the user may be an attacker and the service may be malicious or compromised"; always validate (length, format, e.g. numeric 0..1'000'000); loyalty-points service injecting JavaScript; **whitelisting** over blacklisting; "Be strict and don't try to fix it" (reject). L03/s8: data from users **or other systems**; encodings. L10 library R12 "All data received from users or other systems are considered non-trusted and must first be validated before processed further"; FunnyMoney R7 lists the sources (payment slip, customer input, inter-app communication, banking-server data, SharedPreferences data, optical code); trust boundary web app ↔ DB in both directions. L08: sanitize data from all external components (DB, files, CSV imports, admin tools, third parties). Lab 7: algorithm and IV taken from an untrusted header.
 - **Applies when:** always.
@@ -242,7 +243,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-11 — Security goals, assets and missing security requirements
 
-- **Classification:** K3 Security Features · STRIDE all · CWE-657, CWE-306, CWE-862, CWE-311, CWE-778 · OWASP A04:2021 · *flaw*
+- **Classification:** K3 Security Features · STRIDE all · CWE-657, CWE-306, CWE-862, CWE-311, CWE-778 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P2 — missing requirements need asset analysis
 - **Course:** L01/s4-5: CIA and their application-specific priority (e-shop, SBB timetable, Evento); IAS octave adds privacy, authenticity, non-repudiation, accountability, auditability. L10 step 1: business goal + 3–6 security goals; step 2: assets ("crown jewels") driven by the goals; library goal "Any system activity is logged and can be linked to the user". Missing requirements → the design lacks controls → flaws; focused security tests become impossible; "If you don't know what you want, it's hard to do it right". L02/s9 checklist requirements ("Communication must be done over a cryptographically protected channel"; "An access control mechanism must be used, and authorization must be checked with every single access"). L10 library R1–R14 as the typical requirement set; threat agents determine the needed strength (2FA only for the financial example, slides 39-40); regulations (PCI-DSS, HIPAA).
 - **Applies when:** always.
@@ -264,7 +265,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-12 — Data-flow diagram, assets and trust boundaries match the code
 
-- **Classification:** K7 Encapsulation · STRIDE all · CWE-501, CWE-653 · OWASP A04:2021 · *flaw*
+- **Classification:** K7 Encapsulation · STRIDE all · CWE-501, CWE-653 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw*
 - **Tier:** P2 — DFD versus code needs architecture tracing
 - **Course:** L10 step 3: decompose with a DFD containing users, components, interactions, external systems and **all assets**; reasonable level of detail. Notation (slides 25–27): process, multiple process, external entity, data store, data flow, trust boundary. Trust boundaries separate components "that should not automatically trust each other"; consider both directions incl. the **return channel**; they exist at external entry points, between systems (the web app must not change the DB schema; data from the DB is not blindly trusted) and between privilege-separated local processes (Postfix); a boundary implies **access control, input validation and measures against information leakage**; boundaries themselves are not STRIDE-analysed. Drill-down (slide 29): a key file becomes a visible data store; the omitted password parameter. FunnyMoney DFD (exercise slide 7) as client template (SharedPreferences, Logcat, External Storage, inter-app communication).
 - **Applies when:** always.
@@ -281,7 +282,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-13 — STRIDE-per-element review of the threat model
 
-- **Classification:** all kingdoms · STRIDE S, T, R, I, D, E · CWE per threat · OWASP A04:2021 · *flaw* for design-level threats; implementation threats map to the owning module
+- **Classification:** all kingdoms · STRIDE S, T, R, I, D, E · CWE per threat · OWASP A06:2025 Insecure Design (A04:2021) · *flaw* for design-level threats; implementation threats map to the owning module
 - **Tier:** P3 — full STRIDE pass, high effort
 - **Course:** L10 slides 31–33 (STRIDE definitions; per element: External Entity S, R · Data Flow T, I, D · Data Store T, R*, I, D — R* only for logs/audit data · Process S, T, R, I, D, E), slides 34–41 (threat agents, ENISA; use the most capable realistic agent), slide 42 (procedure: per element find threats, focus on realistic ones, rate risk considering existing requirements, too high → vulnerability), slide 51 ("apply each attack goal to all relevant DFD elements" — the attacker needs only one), slides 43–55 (University Library T1–T14 including justified "not a vulnerability" threats T3, T4, T5, T8–T11, T13), slides 59–61 (document **all** threats; columns `No. | Element | Cat. | Description | Benefit for Attacker | Req. | Risk`; description "<attack goal>. By <how>."; benefit "assuming ..."), FunnyMoney Notes ("identify all realistic threats", DFD redundancy is good). Appendix: attack trees (AND/OR, cost, possible/impossible), abuse cases (invisible mitigations are forgotten more often), CAPEC. Exam Q5: only threats that serve the attack goal count, each paired with an effective requirement.
 - **Applies when:** always (input: the recon DFD and threat list).
@@ -300,7 +301,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-14 — Business-logic integrity: server-authoritative values and transaction flows
 
-- **Classification:** K7 Encapsulation (security state/decisions on the client) · STRIDE T, E · CWE-840, CWE-602, CWE-472, CWE-841 · OWASP A04:2021, API6:2023 · *flaw* when the design trusts the client; a single missing range check is a *bug* (VAL-09)
+- **Classification:** K7 Encapsulation (security state/decisions on the client) · STRIDE T, E · CWE-840, CWE-602, CWE-472, CWE-841 · OWASP A06:2025 Insecure Design (A04:2021), API6:2023 · *flaw* when the design trusts the client; a single missing range check is a *bug* (VAL-09)
 - **Tier:** P1 — client-authoritative prices or values, frequently exploited
 - **Course:** Exam Q4b: from one `POST /shop/doPurchase` request — change `price=1399.95` to a tiny value, change `customer_id` to another customer. L04 P3 s.45 notes: tools don't find logic flaws such as **negative product quantities in the shopping cart**. L08: INSERT SQLi produced a negative price ("money via chargeback"). L09 slide 17: prices are taken from the DB (`productService.findById(productID).getPrice()`), "never from the client"; the server derives security-relevant values (prices, owners, roles, IDs of the current user). Lab 5.3: a normal customer called the retailers' discount API method on his own order. Lab 1.2: mass assignment of `product_price`/role. L03/s18 (K7): session/authorization state only on the server. FunnyMoney R13: confirmations bound to the current transaction.
 - **Applies when:** the system processes money, quantities, credits, limits, scores, ownership or multi-step transactions.
@@ -320,7 +321,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-15 — Insecure-by-design randomness, secrets and token lifecycle
 
-- **Classification:** K3 Security Features · STRIDE S, I, T · CWE-330, CWE-337, CWE-321, CWE-320, CWE-613 · OWASP A04:2021, A02:2021 · *flaw* (Planet Poker is the course's flaw example)
+- **Classification:** K3 Security Features · STRIDE S, I, T · CWE-330, CWE-337, CWE-321, CWE-320, CWE-613 · OWASP A06:2025 Insecure Design (A04:2021), A04:2025 Cryptographic Failures (A02:2021) · *flaw* (Planet Poker is the course's flaw example)
 - **Tier:** P2 — token lifecycle design
 - **Course:** L01/s26: Planet Poker seeded its PRNG with milliseconds since midnight → shuffle predictable, "virtually impossible to detect" server-side, classified as a **design flaw** because the PRNG implementation itself was fine; Netscape seeded with time of day, PID and PPID → guessable SSL keys. L03/s12: insecure PRNGs or "seeding secure ones with predictable values". FunnyMoney R12: customer-specific key "must be random and strong" (128 bit, AES-GCM); T14: weak key brute-forced after interception; T5: one log-encryption key in all app copies. S06-27: keys in binaries. L09: token requirements — unforgeable/unguessable, expiring, cheap to verify, stateless; JWT key not in code; role not stored in the JWT (changes/revocation). Lab 8 Ch7: dictionary-word JWT secret. L04: session IDs ≥ 128 bits. Exam Q2e: separate keys per purpose. Exam Q6b: launch code `00000000` (availability vs secrecy trade-off).
 - **Applies when:** the design relies on random values, secrets, tokens or keys.
@@ -338,7 +339,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-16 — Trust relationships with other systems and services
 
-- **Classification:** K2 API Abuse (wrong security assumptions) · STRIDE S, T, E · CWE-290, CWE-345, CWE-346, CWE-350, CWE-829 · OWASP A04:2021, A08:2021, API10:2023 · *flaw*
+- **Classification:** K2 API Abuse (wrong security assumptions) · STRIDE S, T, E · CWE-290, CWE-345, CWE-346, CWE-350, CWE-829 · OWASP A06:2025 Insecure Design (A04:2021), A08:2025 Software or Data Integrity Failures (A08:2021), API10:2023 · *flaw*
 - **Tier:** P2 — trust in external systems
 - **Course:** S06-29: "the service may be malicious or compromised". L03/s11 (K2): reverse-DNS based access control — "a wrong assumption about the security provided by the inverse DNS lookup". L10: for external entities, T/I/D/E are out of your control — "either trust the 3rd-party system or don't use it" (ask for its security analysis) — but consider **S** (talk to the right service) and **R** (get a confirmation receipt), backup-service example; external dependencies "may have security implications outside the team's control"; "all servers can reach the DB, so the DB must authenticate the web app"; SSH fingerprints must be distributed in a trustworthy way (slide 95). S06-8/9: trusting the internal network. Lab 8 Ch4: the WAF trusted plaintext identity cookies from the backend — they should be signed. FunnyMoney T2/T16: spoofed distribution channel. L09: verify the token on every request and fetch the role server-side.
 - **Applies when:** the system integrates with other services (inbound or outbound), IdPs, internal microservices, CDNs, plugins or update channels.
@@ -349,6 +350,7 @@ location where the principle is met or violated, and uses the principle's exact 
   - Decisions based on spoofable attributes: reverse DNS (`getHostName`, `gethostbyaddr`, `getRemoteHost`), IP ranges, `Referer`/`Origin` as authentication.
   - Third-party code by design: scripts from CDNs without Subresource Integrity, plugins loaded from writable locations, auto-update/download without signature verification `[added]`.
   - Data from shared databases or partner feeds treated as trusted (stored XSS, deserialization).
+  - Service-to-service authentication by one shared static key for all callers instead of individual service accounts, short-lived tokens or mTLS (ASVS 5.0 13.2.1, 12.3.5) `[added]`.
 - **Pass criteria:** every external system is authenticated (or trusted by documented decision), its messages are integrity-protected and fresh, its data is validated, and no security decision rests on spoofable attributes.
 - **Verify before reporting:** whether the integration is security-relevant; vetted library defaults that already verify. Ownership: webhook/API-key/service authentication implementation → **AUTHN-13**; OAuth/OIDC/SAML validation → **AUTHN-17**; trust in network location/headers → **AUTHZ-13**/**AUTHN-08**; validation of service data → **VAL-10**; SSRF → **FILE-07/08**. DESIGN-16 files trust assumptions built into the architecture (e.g. payment status from the client, unsigned identity propagation as the design, no authentication between services by design).
 - **Secure pattern:** server-to-server confirmation of payment status via the provider API; signed service tokens or mTLS between services; provider SDK signature verification with timestamp tolerance; SRI hashes; signed updates.
@@ -358,18 +360,19 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-17 — Privacy, data minimization and risk avoidance
 
-- **Classification:** K3 Security Features (privacy violation) · STRIDE I · CWE-359, CWE-212, CWE-312 · OWASP A04:2021, A02:2021 · *flaw*
+- **Classification:** K3 Security Features (privacy violation) · STRIDE I · CWE-359, CWE-212, CWE-312 · OWASP A06:2025 Insecure Design (A04:2021), A04:2025 Cryptographic Failures (A02:2021) · *flaw*
 - **Tier:** P2 — privacy design needs data-flow view
 - **Course:** L11 slide 34 risk treatment — **Risk Avoidance**: "Avoid the risk completely, e.g., by removing the associated functionality" (e-shop: don't store credit cards at all; users re-enter them, less usable); FunnyMoney R4 "Instead of R3: Customer ID and password must not be stored on the device". L01 IAS octave (privacy). OWASP RR impact factors Privacy violation (one individual 3 … millions 9) and Non-compliance (L11 slide 24). L08/L09: plaintext credit cards stored and full numbers shown to MARKETING; Lab 5.4: API returns more data than necessary incl. password hashes; App s.8: "The password should NEVER flow from server to client". L10: requirements from regulations (PCI-DSS, HIPAA). S06-24: help users understand the consequences of privacy choices (profile preview per audience).
 - **Applies when:** the system processes personal or otherwise sensitive data.
 - **Look for (design question → where it shows up):**
   - For each high-value data asset: is storing it necessary at all, or could the risk be avoided (tokenization by the payment provider instead of PANs, not storing credentials on devices, not keeping raw documents after verification)? Evidence: entity fields, DB migrations, storage of `card`, `cvv` (`[added]` must never be stored under PCI DSS), `iban`, `ssn`, `passport`, `health`, `location`, biometrics.
   - Retention and deletion by design: TTL/cleanup jobs, account deletion that really deletes, backups and search indexes included.
-  - Data flowing to secondary systems by design: analytics events, error trackers (`sendDefaultPii: true`, request bodies attached), third-party SDKs, data warehouses, test environments with production data.
+  - Data flowing to secondary systems by design: analytics events, error trackers (`sendDefaultPii: true`, request bodies attached), third-party SDKs, data warehouses, test environments with production data. Personal data sent to cloud LLMs: AI-15.
+  - Data classification that misses sensitive data which is only encoded, not protected: JWT payloads, base64 cookies, URL parameters (ASVS 5.0 14.1.1) `[added]`.
   - Exposure by design: roles that see full sensitive data without need (full PAN to marketing), exports/reports with full PII, no masking concept.
   - Regulatory scope (PCI-DSS, GDPR, HIPAA) recognised in the design and reflected in requirements.
 - **Pass criteria:** collection, storage, display and sharing are minimal for the purpose; risk avoidance was considered for the most valuable data; retention is defined and implemented; masking is the default.
-- **Verify before reporting:** legal/business necessity (invoices must be kept); data classification from the recon assets. Ownership: concrete over-storage/over-display instances → **DATA-08**; entity-instead-of-DTO responses → **DATA-06**; sensitive data in logs → **DATA-11**; encryption at rest → **CRYPTO-17**. DESIGN-17 files the design/treatment decision (e.g. card data stored although avoidable, no retention concept, PII shipped to third parties by design).
+- **Verify before reporting:** legal/business necessity (invoices must be kept); data classification from the recon assets. Ownership: concrete over-storage/over-display instances → **DATA-08**; entity-instead-of-DTO responses → **DATA-06**; sensitive data in logs → **DATA-11**; encryption at rest → **CRYPTO-17**; personal data in prompts to cloud LLMs → **AI-15**. DESIGN-17 files the design/treatment decision (e.g. card data stored although avoidable, no retention concept, PII shipped to third parties by design).
 - **Secure pattern:** tokenization via the payment provider; response DTOs; masking helpers; scheduled deletion; pseudonymized analytics; `treatment: avoid` for dropped data.
 - **Insufficient fixes / anti-patterns:** encrypting data that should not be stored at all; hiding columns only in the UI.
 - **Rating hints:** use the OWASP privacy and non-compliance factors; stored card data without need → High (SQLi, DB compromise, malicious DBA — L09/Lab 9).
@@ -377,7 +380,7 @@ location where the principle is met or violated, and uses the principle's exact 
 
 ### DESIGN-18 — Abuse of sensitive business flows; security controls that create new vulnerabilities
 
-- **Classification:** K4 Time and State / K3 Security Features · STRIDE D, E · CWE-799, CWE-837, CWE-645, CWE-400 · OWASP A04:2021, API6:2023, API4:2023 · *flaw*
+- **Classification:** K4 Time and State / K3 Security Features · STRIDE D, E · CWE-799, CWE-837, CWE-645, CWE-400 · OWASP A06:2025 Insecure Design (A04:2021), API6:2023, API4:2023 · *flaw*
 - **Tier:** P2 — anti-automation, ASVS L2 (2.4.1)
 - **Course:** L09 principle: "Security functions must not create new vulnerabilities: throttling must not cause DoS (no sleeping, in-memory, ignore non-existing usernames, temporary blocks)". L04 P2 s.8: "Do not block accounts on failed logins (DoS) — rate-limit instead". Lab 1.3: per-username or per-IP throttling alone is bypassed (password spraying, Tor); fix includes CAPTCHA on account creation. L04 App s.18-22: insufficient attack protection — detect automated tools and requests a normal user never sends, respond (log out, block temporarily). Lab 2: DoS through unbounded input. L10: availability matters only where the business goal needs it (library: T5/T13 not vulnerabilities); FunnyMoney T18 (a malicious app deletes the key → customer locked out) → R15 re-initialization at any time (recovery). S06-10/11: contain and recover.
 - **Applies when:** always; weight by the availability goal and the business value of automatable flows.
@@ -385,13 +388,35 @@ location where the principle is met or violated, and uses the principle's exact 
   - Which business flows are valuable when automated? Account creation, voucher/gift-card redemption or guessing, OTP/SMS sending (cost — `[added]` SMS pumping), reservations/bookings (hoarding — library reservations), referrals, reviews/votes, price scraping, password reset e-mails — and is there anti-automation (rate limits per user/account/device, quotas, CAPTCHA, cost limits, anomaly detection)?
   - Can security controls be turned against legitimate users: permanent lockout after N failures, lockout keyed on attacker-chosen values, account recovery that an attacker can trigger to lock victims out, re-initialization impossible after tampering (FunnyMoney R15)?
   - Are expensive operations reachable without limits by design (unauthenticated password hashing, report/PDF/image generation, unbounded search/pagination, GraphQL without complexity limits)?
+  - Denial of wallet: metered third-party use (LLM tokens, SMS, e-mail, serverless, paid APIs) reachable without per-user quotas, spending caps or billing alerts (API4:2023; ASVS 5.0 2.4.1, 15.2.2) `[added]`.
   - Recovery by design: users can re-enroll MFA/re-initialize devices securely; admins can revoke sessions/keys and unblock users.
-- **Pass criteria:** automatable high-value flows have abuse controls proportional to their value; no security control enables denial of service against legitimate users; recovery paths exist; availability measures match the business goal.
+- **Pass criteria:** automatable high-value flows have abuse controls proportional to their value; no security control enables denial of service against legitimate users; metered third-party spend is capped per user and globally `[added]`; recovery paths exist; availability measures match the business goal.
 - **Verify before reporting:** availability requirements (state as assumption); gateway/infrastructure limits outside the repo. Ownership: login throttling and lockout implementation → **AUTHN-04**; input size bounds → **VAL-05**; upload limits → **FILE-14**; double spending/limit races → **RACE-05**; crashes on malformed input → **ERR-05**. DESIGN-18 files missing anti-automation for business flows and control designs that create DoS.
 - **Secure pattern:** temporary throttling per username (course: e.g. 60 s after 3 failures; ignore unknown usernames) plus global/IP limits; quotas and cost caps on SMS/e-mail; CAPTCHA or proof-of-work on account creation; idempotent, bounded expensive operations; HTTP 429.
 - **Insufficient fixes / anti-patterns:** permanent lockout; per-IP limits only (botnets, Tor); `sleep()` in request threads.
 - **Rating hints:** course: DoS is often acceptable without an HA requirement and with uninterested attackers → Low/Info; financially exploitable automation (SMS cost, voucher guessing) or 24/7 commercial services → Medium/High.
 - **Fix constraints (for remediation tasks):** derive limits from real usage; keep legitimate bulk operations working via authenticated higher limits; tests at the limit boundaries.
+
+### DESIGN-19 — Security documentation required by ASVS 5.0 exists and matches the code `[added]`
+
+- **Classification:** K3 Security Features · STRIDE all · CWE-1059, CWE-657 · OWASP A06:2025 Insecure Design (A04:2021) · OWASP ASVS 5.0 2.1.1–2.1.3, 5.1.1, 11.1.1–11.1.2, 13.1.1–13.1.4, 14.1.1–14.1.2, 15.1.1–15.1.5, 16.1.1 · *flaw*
+- **Tier:** P3 — not exploitable by itself; it is what lets the L2 checks be verified
+- **Course:** `[added]` as a check. Course anchors: requirements say *what* and are written down (L10 steps 1–2, the FunnyMoney format); "If you don't know what you want, it's hard to do it right" (L10). DESIGN-11 covers missing requirement areas, DESIGN-12 the DFD.
+- **Applies when:** the project is a service that handles personal, financial or otherwise sensitive data (ASVS L2 scope). For small tools and libraries mark `na` with a reason.
+- **Look for:**
+  - No data classification, or one that misses sensitive fields found in entities and migrations, including data that is only encoded (JWT payloads, base64 cookies) (14.1.1, 14.1.2).
+  - No communication inventory of outbound hosts and user-supplied destinations, so the FILE-08 allowlist cannot be traced to a decision (13.1.1).
+  - No log inventory: events, destinations, retention, readers (16.1.1).
+  - No file policy per upload feature: types, maximum size including unpacked size, handling of malicious files (5.1.1).
+  - No documented limits for costly functions (timeouts, pools, retries, quotas; 2.1.3, 13.1.2, 13.1.3, 15.1.3), no secret-rotation schedule (13.1.4), no key and algorithm inventory (11.1.1, 11.1.2), no list of risky components and their isolation (15.1.4, 15.1.5).
+  - Documentation that contradicts the code ("TLS everywhere" next to `sslmode=disable`; "logs kept 90 days" next to a 7-day rotation).
+- **Language hints:** look in `docs/`, `SECURITY.md`, `ARCHITECTURE.md`, ADRs (`docs/adr/`, `doc/decisions/`), `README.md`, OpenAPI descriptions, `threat-model.*`, data-classification tables; compare with `*.env.example`, compose files, Helm values and logger configuration.
+- **Pass criteria:** the documents exist in the repository (or are linked from it), cover the items above in proportion to the system, and match the code and configuration.
+- **Verify before reporting:** documents may live in a wiki: if the repo links them, mark `not_verified`, not `fail`. Do not demand every artefact from a small service; report the ones whose absence leaves an L2 check unverifiable. A single missing control belongs to its module; DESIGN-19 files only missing or contradicting documentation. Whole requirement areas missing from the design → DESIGN-11.
+- **Secure pattern:** a short `docs/security/` set next to the code: data classification table, communication and log inventory, limits table for costly functions, key and secret inventory with rotation, list of risky components; updated in the pull requests that change them.
+- **Insufficient fixes / anti-patterns:** generic policy text copied from a template without project values; documents written once and never updated.
+- **Rating hints:** info/low on its own. Medium when a contradiction misleads operators about a real control (documented TLS or retention that is not implemented); rate the control gap itself under its owning module.
+- **Fix constraints (for remediation tasks):** documentation only. Derive the values from the actual code and configuration, and add a PR checklist item or CI check that keeps them in sync.
 
 ## Course lessons & pitfalls (quick reference)
 - ~50% of problems are flaws; code review alone misses most of them. Use `defect_type: flaw` when the control is missing or inconsistent by design, `bug` when a designed control is implemented wrongly (L01/s24; Planet Poker = flaw).
@@ -418,4 +443,5 @@ location where the principle is met or violated, and uses the principle's exact 
 - Deployment least privilege (DB grants, container/process user, file permissions), management endpoints, dependencies, CI/CD gates → **CFG**.
 - Crypto API usage (randomness APIs, modes, IVs, key storage implementation, certificate validation) → **CRYPTO**; DESIGN-15 covers scheme-level key/token/randomness design.
 - Mobile storage, IPC, WebView and app hardening → **MOB**; DESIGN covers server-side trust in clients (DESIGN-09/14).
+- Security documentation artefacts (data classification, communication and log inventories, limits) → **DESIGN-19**; DESIGN-11 covers whole requirement areas missing from the design.
 - Risk-rating mechanics → `reference/risk-rating.md`; threat-model format → `reference/threat-modeling.md`.

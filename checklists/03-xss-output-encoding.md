@@ -1,10 +1,10 @@
 ---
 id: XSS
 title: Cross-Site Scripting & Output Encoding
-version: 1.0
+version: 1.1
 applies_when: Any project that renders HTML, SVG or JavaScript for browsers (server-side templates, HTML built in code, client-side JS/SPA frameworks) or serves user-controlled data or files to browsers.
 course_refs: L03 K1 (s9); L04 P2 s21-47; L04 P3 s28, s36, s42-44; L04 App s33-38; L08 v01/v02/v05/v06; L09 s56-66; Lab 4 (4.3-4.7); Lab 8 Ch1; Lab 9; Exam Q4a, Q4b, Q4g
-standards: OWASP A03:2021; OWASP ASVS 4.0.3 V5.2 (sanitization), V5.3 (output encoding), V12.5.2, V14.4; CWE-79, CWE-80, CWE-83, CWE-116, CWE-95, CWE-1004, CWE-922
+standards: OWASP A05:2025 Injection (A03:2021), A02:2025 Security Misconfiguration (A05:2021); OWASP ASVS 5.0 V1 (Encoding and Sanitization), V3 (Web Frontend Security), V4.1 (Content-Type), V5 (File Handling); CWE-79, CWE-80, CWE-83, CWE-116, CWE-95, CWE-1004, CWE-922
 ---
 
 # Cross-Site Scripting & Output Encoding
@@ -31,7 +31,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-01 — Raw/unescaped output in server-side templates
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-80 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-80 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — raw template output; CWE #1
 - **Course:**
   - L04 P2 s21-25, s35: reflected and stored server XSS. The primary fix is data sanitation (`<` → `&lt;`, `>` → `&gt;`, `"` → `&quot;`).
@@ -90,7 +90,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-02 — HTML assembled by string concatenation in server code
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — HTML string building, grep-able
 - **Course:**
   - L04 P2 s22: the server "inserts the received script into the generated page" when it does so "without sanitizing it (e.g., replace < with &lt;)".
@@ -127,7 +127,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-03 — Template auto-escaping disabled or absent at engine level
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A03:2021, A05:2021 · typically a *flaw* (configuration choice)
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A05:2025 Injection (A03:2021), A02:2025 Security Misconfiguration (A05:2021) · typically a *flaw* (configuration choice)
 - **Tier:** P1 — global autoescape off, config grep
 - **Course:**
   - L08 v02: Thymeleaf's secure option is "the more natural choice". "With other technologies, it may be required to actively set a specific attribute / flag to enforce data sanitation (e.g., with JSP…)". It is therefore "very important you understand the technology you are using and especially its security features / options".
@@ -164,7 +164,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-04 — Client framework escape bypasses
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — framework bypass APIs grep-able
 - **Course:**
   - L09 s65: Angular "per default … performs strict sanitation with all data that is inserted into the HTML page". `{{ searchStringOut }}` is safe. `[innerHTML]="searchStringOut | safe: 'html'"` with a `SafePipe` calling `bypassSecurityTrustHtml/Style/Script/Url/ResourceUrl` "greatly increases the risk of XSS": "don't do this, unless you really know what you are doing!".
@@ -202,7 +202,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-05 — DOM-based XSS: DOM sources flowing into dangerous sinks
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-95 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-95 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — DOM sinks grep-able; ASVS 3.2.2 L1
 - **Course:**
   - L04 P2 s39-47: "Everything happens in the browser, the server is not involved at all!". Sources: `document.location.href`, `document.cookie`. Sinks: `document.write`, `eval()`. Calling `unescape()` re-enables `<`, `>` and `"`. The fragment `#` "is not included in the request so the web application never sees the JavaScript code".
@@ -256,7 +256,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-06 — Client XSS: API/JSON data rendered as HTML by client code
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — SPA innerHTML of API data, common
 - **Course:**
   - L04 P2 s23 notes, s47: in reflected and stored *client* XSS, malicious JS arrives in a REST (JSON) response and legitimate client-side JS processes it insecurely.
@@ -300,7 +300,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-07 — Context-mismatched encoding (attribute, JavaScript, CSS, inline data)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-83, CWE-116 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-83, CWE-116 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — context analysis per output needed
 - **Course:**
   - The course demonstrates HTML element content only. It encodes `<`, `>` and `"` (L04 P2 s35; L08 v02 `&lt;script&gt;alert(&quot;XSS&quot;)`).
@@ -343,7 +343,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-08 — URL/scheme injection in href, src, action and navigation sinks
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I · CWE-79, CWE-83 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I · CWE-79, CWE-83 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — javascript: URLs; ASVS 1.2.2 L1
 - **Course:** `[added]` The course extracts list `location = userInput` / `location.href =` with `javascript:` URLs only as added sink lists (L04 P2 s39-47 DOM XSS; L09 s60-65 SPA XSS); the `javascript:` scheme itself is not discussed in the slides. The underlying course rule is to sanitize all external data before inserting it into a page (L08 v02).
 - **Applies when:** User-supplied URLs are rendered into links or resources, or are used for client-side navigation. Examples: profile website, link fields, Markdown links, `next`/`returnUrl` handled in JS.
@@ -379,7 +379,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-09 — Denylist filters, homemade escaping or input validation as the only XSS defense
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-184, CWE-180, CWE-116 · OWASP A03:2021 · typically a *flaw* (wrong defense chosen)
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-184, CWE-180, CWE-116 · OWASP A05:2025 Injection (A03:2021) · typically a *flaw* (wrong defense chosen)
 - **Tier:** P2 — judging homemade defenses needs tracing
 - **Course:**
   - L08 v02: "You can use input validation if you want to, but independent of this you must ALWAYS perform data sanitation". The two reasons: critical content is sometimes legitimate, and validation rules change later.
@@ -420,7 +420,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-10 — Rich text, Markdown or user HTML without a vetted allowlist sanitizer
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-116 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P1 — rich text without sanitizer; 1.3.1 L1
 - **Course:**
   - L08 v02: raw output only "if you really want to deactivate data sanitation and know what you are doing".
@@ -442,6 +442,8 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
     - remark-rehype `allowDangerousHtml` + `rehype-raw` without `rehype-sanitize`, react-markdown + `rehype-raw`;
     - goldmark `html.WithUnsafe()`, CommonMarker `UNSAFE`.
   - Sanitizing only client-side before upload, while other clients or the API store raw HTML.
+  - Sanitize-then-transform (mutation XSS) [added]: the sanitizer is not the last step. Its output is re-parsed or re-serialized (`innerHTML` round trips, jQuery `.html()` of a sanitized node, server-side DOM re-serialization), decoded, truncated, has Markdown or emoji/link transforms applied, or is inserted into a different parent context (SVG/MathML namespace confusion, `<noscript>`, `<template>`, `<style>`).
+  - Allowlists that keep `id` and `name` attributes (DOM clobbering, XSS-13) [added].
   - Outdated sanitizer versions with known bypasses. Note them for dependency review.
 - **Language hints:**
   - JS: `DOMPurify.sanitize(x)`, `sanitize-html(x, opts)`, `xss` (js-xss).
@@ -451,7 +453,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
   - PHP: HTML Purifier.
   - .NET: `Ganss.Xss.HtmlSanitizer`.
   - Go: `bluemonday.UGCPolicy()`.
-- **Pass criteria:** Every rich-content path runs a maintained allowlist sanitizer before rendering. The configuration excludes `script`, `style`, `iframe`, `object`, `embed`, `form`, `input`, `base`, `meta` and `on*` attributes, and allows URL schemes `http`/`https`/`mailto` only. The sanitized string is not modified afterwards.
+- **Pass criteria:** Every rich-content path runs a maintained allowlist sanitizer before rendering. The configuration excludes `script`, `style`, `iframe`, `object`, `embed`, `form`, `input`, `base`, `meta` and `on*` attributes, and allows URL schemes `http`/`https`/`mailto` only. The sanitizer is the last transformation before the sink: the sanitized string is not modified, decoded or re-parsed into another context afterwards `[added]`. `id`/`name` are not allowed, or are prefixed (DOMPurify `SANITIZE_NAMED_PROPS`) `[added]`.
 - **Verify before reporting:**
   - Content only ever shown to its author (preview) is self-XSS → low.
   - Content authored only in the repository (docs built at build time) → pass.
@@ -470,7 +472,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-11 — Wrong or missing Content-Type on responses carrying user data
 
-- **Classification:** Kingdom K1 Input Validation and Representation (Representation) · STRIDE S, T, I · CWE-79, CWE-116, CWE-430 · OWASP A03:2021, A05:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation (Representation) · STRIDE S, T, I · CWE-79, CWE-116, CWE-430 · OWASP A05:2025 Injection (A03:2021), A02:2025 Security Misconfiguration (A05:2021) · typically a *bug*
 - **Tier:** P2 — response-type analysis per endpoint
 - **Course:**
   - Lab 8 Ch1 (GlockenEmil 2.0): `GET /api/product/<id>` returned JSON with `Content-Type: text/html`. A posted question containing `<script>` executed when the API URL was opened directly, and it stole the token from localStorage. "Sounds like stored XSS but the main problem is the wrong content type." JSON-escaped `"` forced single-quote-only JS.
@@ -491,6 +493,8 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
   - Error handlers that answer API routes with HTML pages echoing input.
   - File and download endpoints that take the Content-Type from the upload metadata (`MultipartFile.getContentType()`, `$_FILES['x']['type']`, `req.file.mimetype`) or from the user-supplied extension.
   - Missing `X-Content-Type-Options: nosniff`. The header itself is checked in WEB-14.
+  - Text responses (`text/html`, `text/plain`, `text/css`, `text/javascript`, `application/json` where relevant) without a `charset` parameter and without a `<meta charset>` in HTML (ASVS 5.0 4.1.1, L1) `[added]`. Browsers then guess the encoding: UTF-7 or ISO-2022-JP payloads bypass the HTML encoder (encoding-differential XSS).
+  - JSONP support at all (ASVS 5.0 3.5.6): `callback`/`jsonp` parameters, Express `res.jsonp`, Spring `AbstractJsonpResponseBodyAdvice` (old versions), jQuery `dataType: 'jsonp'` on the client `[added]`.
 - **Language hints:**
   - Spring: `@GetMapping(value=…, produces = MediaType.APPLICATION_JSON_VALUE)`.
   - Express: `res.json()`.
@@ -503,7 +507,8 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 - **Pass criteria:**
   - Every response carrying user-controlled data declares the correct type: `application/json` for JSON, `text/plain; charset=utf-8` for text.
   - HTML is produced only by escaping templates.
-  - JSONP is absent or the callback is strictly validated.
+  - JSONP is absent (preferred, ASVS 5.0 3.5.6 `[added]`) or the callback is strictly validated.
+  - Every text response declares `charset=utf-8` (or HTML declares it with `<meta charset>` in the first bytes) `[added]`.
   - `nosniff` is set (WEB-14).
 - **Verify before reporting:**
   - Correct `application/json` plus `nosniff`: browsers will not render it as HTML even if it contains `<script>` → pass.
@@ -520,7 +525,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-12 — User-uploaded active content (SVG/HTML/XML) served inline from the app origin
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-434 · OWASP A03:2021 · typically a *flaw*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-434 · OWASP A05:2025 Injection (A03:2021) · typically a *flaw*
 - **Tier:** P2 — upload serving context; ASVS 1.3.4 L2
 - **Course:** Lab 4.6 (GlockenEmil 2.0 SVG): users post SVG images. "SVG is XML and may contain `<script>`/event handlers that execute when the image is rendered". A `<script>fetch(…localStorage.getItem('token'))</script>` inserted before `</svg>` stole the token of every viewer. Fix: sanitize SVG (strip scripts and handlers), or serve user images from a sandboxed origin, as attachments or with a restrictive CSP.
 - **Applies when:** Users (including admins) can upload files that are later served back over HTTP.
@@ -555,7 +560,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-13 — HTML injection (markup without script)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T · CWE-80 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T · CWE-80 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P3 — scriptless injection, lower impact
 - **Course:** L04 App s33-38:
   - HTML injection is "not as powerful as XSS" but applications are "more likely to be vulnerable … especially if they filter/sanitize only script-tags".
@@ -568,10 +573,11 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
   - Dangling-markup exfiltration through an unclosed `<img src='//evil/?` `[added]`.
   - Filters that remove only `<script>` (Lab 4.7).
   - HTML e-mails built with user data (names, invitation texts, comments) without escaping. This enables phishing from a trusted sender `[added]`.
+  - DOM clobbering (ASVS 5.0 3.2.3) `[added]`: scripts that read globals or document properties with fallbacks (`window.cfg || {}`, `window.config.url`, `document.x`, `document.getElementById(x)` results used as config, `form.action` read from named inputs) on pages that render sanitized user HTML keeping `id` or `name`. Injected `<a id=cfg href=…>` or `<form name=x>` overrides them and can lead to script URLs or XSS.
 - **Language hints:**
   - The same constructs as XSS-01/04/10.
   - E-mail templates: Thymeleaf `TemplateEngine` with HTML mode, Jinja2 mail templates (check `autoescape`), ActionMailer views, Laravel Mailables (Blade `{{ }}` is safe), MJML/Handlebars mail templates (`{{{ }}}`).
-- **Pass criteria:** User data in HTML (pages and e-mails) is escaped. Sanitizer allowlists exclude form, input, meta, base, style, link and iframe.
+- **Pass criteria:** User data in HTML (pages and e-mails) is escaped. Sanitizer allowlists exclude form, input, meta, base, style, link and iframe, and drop or namespace `id`/`name` where scripts look up globals `[added]`. Scripts use explicitly declared variables (`const cfg = …`, module scope) instead of implicit globals or `document.<name>` lookups `[added]`.
 - **Verify before reporting:**
   - Angular's default sanitizer and DOMPurify's defaults drop `form` and `meta`. What remains, links and images, gives Low impact.
   - Plain-text e-mails → na.
@@ -582,7 +588,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-14 — Session cookies and auth tokens readable by injected JavaScript (damage limitation)
 
-- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-1004, CWE-922 · OWASP A05:2021, A07:2021 · typically a *flaw* (design/config)
+- **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-1004, CWE-922 · OWASP A02:2025 Security Misconfiguration (A05:2021), A07:2025 Authentication Failures (A07:2021) · typically a *flaw* (design/config)
 - **Tier:** P2 — damage limitation; ASVS 3.3.4 L2
 - **Course:**
   - L04 P2 s25 notes: missing HttpOnly lets `document.cookie` be stolen. Even with HttpOnly, injected JS can still send authenticated requests (s35 notes).
@@ -637,7 +643,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-15 — Content Security Policy as defense in depth against script injection
 
-- **Classification:** Kingdom K* Environment (browser-enforced control) · STRIDE T, I · CWE-693, CWE-79 · OWASP A05:2021 · typically a *flaw* (missing hardening)
+- **Classification:** Kingdom K* Environment (browser-enforced control) · STRIDE T, I · CWE-693, CWE-79 · OWASP A02:2025 Security Misconfiguration (A05:2021) · typically a *flaw* (missing hardening)
 - **Tier:** P3 — CSP quality is defense in depth
 - **Course:**
   - L04 P2 s37-38: CSP is mainly against XSS. "Whenever this header is used, all content – including JavaScripts – must be loaded from separate files. JavaScript code embedded in the web page is no longer executed". Examples: `default-src 'self'`; `default-src 'self'; img-src *; media-src media1.com media2.com; script-src scripts.supersecure.com`.
@@ -655,10 +661,11 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
     - `*`, `https:`, `http:`, `data:` or `blob:` in script sources;
     - broad CDN hosts that serve arbitrary packages, JSONP or AngularJS (cdnjs, jsdelivr, unpkg, ajax.googleapis.com) `[added]`.
   - Missing `object-src 'none'` and `base-uri`.
-  - Static or reused nonces, and nonces taken from the request `[added]`.
+  - Static or reused nonces (cached HTML with a baked-in nonce, nonce generated once at startup), and nonces taken from the request `[added]`. Per-response nonces are ASVS 5.0 3.4.3 L3.
   - Policy only in `Report-Only`.
   - Inline event handlers (`onclick=`) or `javascript:` links in templates that block adopting a strict CSP.
   - Relying on `X-XSS-Protection: 1; mode=block` `[added]`. The auditor was removed from browsers; the current recommendation is `0` or omitting the header.
+  - Trusted Types `[added]`: `require-trusted-types-for 'script'` declared but weakened by a permissive `default` policy (`trustedTypes.createPolicy('default', { createHTML: s => s })`), policies that pass strings through without DOMPurify, or `trusted-types` allowing `'allow-duplicates'` / `*`.
 - **Language hints:**
   - Spring Security: `headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives("script-src 'self'; object-src 'none'; base-uri 'none'")))`.
   - helmet: `contentSecurityPolicy({ directives: { scriptSrc: ["'self'", (req, res) => "'nonce-" + res.locals.nonce + "'"] } })`.
@@ -689,7 +696,7 @@ XSS lets an attacker run JavaScript in another user's browser, in the origin of 
 
 ### XSS-16 — Client-side template injection (server data compiled by client templates)
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-1336 · OWASP A03:2021 · typically a *bug* `[added]`
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE S, T, I, E · CWE-79, CWE-1336 · OWASP A05:2025 Injection (A03:2021) · typically a *bug* `[added]`
 - **Tier:** P2 — framework-specific CSTI, conditional
 - **Course:** `[added]` Not covered by the course. It follows from the course's "know your framework" lesson (L08, L09 s65): HTML escaping on the server does not neutralize client template syntax such as `{{ }}`.
 - **Applies when:** Server-rendered pages contain regions compiled at runtime by a client-side template engine. Examples: AngularJS 1.x `ng-app`, Vue with in-DOM templates or the runtime compiler, Alpine.js, Knockout, browser-side Handlebars. Also applies when user strings are compiled as client templates.

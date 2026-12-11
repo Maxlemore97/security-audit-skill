@@ -1,10 +1,10 @@
 ---
 id: VAL
 title: Input Validation & Canonicalization
-version: 1.0
+version: 1.1
 applies_when: always (every program that receives data across a trust boundary: users, clients, files, other systems, the database)
 course_refs: L01 s20-22, s24 notes; L03 K1 s8, K7 s18; L04 P1 s7-8, s44, s52, s59, P3 s45, App s18-22, s62; L06 s29-30; L08 Marketplace v05 (Bean Validation), v06 (encoding attack); L09 s7, s13-19, s25, s34, Lab 9 Task 2.1; L10 s27; L11 s14; Lab 1.1; Lab 2 attacks 2-8; Lab 8 Ch2, Ch6; Exam Q1a, Q3, Q4b, Q4g
-standards: OWASP A03:2021, A04:2021; OWASP ASVS V5 (Validation, Sanitization and Encoding); CWE-20, CWE-180, CWE-184, CWE-400, CWE-472, CWE-602, CWE-1284, CWE-1333
+standards: OWASP A05:2025 Injection (A03:2021), A06:2025 Insecure Design (A04:2021), A10:2025 Mishandling of Exceptional Conditions; OWASP API Security Top 10 2023 API4, API6, API10; OWASP ASVS 5.0 V1 (Encoding and Sanitization), V2 (Validation and Business Logic), V4 (API and Web Service), V15.3; CWE-20, CWE-180, CWE-184, CWE-400, CWE-472, CWE-602, CWE-770, CWE-799, CWE-1284, CWE-1333
 ---
 
 # Input Validation & Canonicalization
@@ -51,7 +51,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-01 — Server-side validation of all untrusted input
 
-- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, I, D, E · CWE-20, CWE-602 · OWASP A03:2021, A04:2021 · *flaw* if no validation mechanism exists or it is client-side only; *bug* if a designed validator misses inputs
+- **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, I, D, E · CWE-20, CWE-602 · OWASP A05:2025 Injection (A03:2021), A06:2025 Insecure Design (A04:2021) · *flaw* if no validation mechanism exists or it is client-side only; *bug* if a designed validator misses inputs
 - **Tier:** P1 — missing server-side validation; ASVS 2.2.2 L1
 - **Course:** L03 s8 (K1 definition; example rule "username 8-16 letters and digits, otherwise the registration request is not processed"); L04 P1 s7-8 (any request type carrying user-chosen data is attack surface, incl. JSON, path segments, cookies, headers; also SPA and mobile backends); L04 P1 s44 notes ("one should never rely on client-side validation … attackers can easily bypass these client-side checks (e.g., by using a local proxy) … Always validate the submitted data when they arrive at the server"); L04 App s62 (Burp circumvents JavaScript filtering); L06 s29 (validate before processing); L09 s7 (REST API must offer the same security level incl. input validation as the SSR app); L10 s27 (a trust boundary implies input validation); Lab 2 (raw TCP protocol: the attacker never uses your client); Exam Q1a (strict input validation of all user data is a security requirement).
 - **Applies when:** always.
@@ -79,7 +79,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-02 — Allowlist rules; reject, don't repair
 
-- **Classification:** Kingdom K1 · STRIDE T, E · CWE-184 (Incomplete List of Disallowed Inputs), CWE-20 · OWASP A03:2021 · typically a *bug*; *flaw* if the design prescribes denylisting or sanitize-and-continue
+- **Classification:** Kingdom K1 · STRIDE T, E · CWE-184 (Incomplete List of Disallowed Inputs), CWE-20 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*; *flaw* if the design prescribes denylisting or sanitize-and-continue
 - **Tier:** P2 — allowlist judgement per sink and field
 - **Course:** L06 s29-30 (whitelisting is "more natural" and "more secure, because with blacklisting it is easy to forget something"; "be strict and don't try to fix it": reject, because removing or escaping characters has hard-to-foresee side effects); L08 v05 notes ("For security reasons, always use whitelisting"; regexes are the natural tool); L04 P1 s52 (file names: "letters, maybe numbers, one single dot, at most (e.g.) 25 characters"), s59 (allowed characters + maximum length); L04 P1 s49 notes (WebGoat's "help"→"html" replacement is a partial transformation, injection still worked); Lab 2 attacks 6/8 (allowlists `^[a-zA-Z0-9_+=$%?.,:]{1,100}$`, `^USAGE [*.]$`); Lab 4.7 (`<script>` denylist bypassed with `onerror`); Lab 8 Ch6 (case-sensitive denylist of `none` bypassed with `None`).
 - **Applies when:** any validation or filtering logic exists.
@@ -106,7 +106,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-03 — Decode/canonicalize before validating
 
-- **Classification:** Kingdom K1 (Representation) · STRIDE T, E · CWE-180 (Validate Before Canonicalize), CWE-174 (Double Decoding), CWE-172 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 (Representation) · STRIDE T, E · CWE-180 (Validate Before Canonicalize), CWE-174 (Double Decoding), CWE-172 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — needs ordering and data-flow tracing; L2
 - **Course:** L03 s8 ("the same data can be encoded (represented) in different ways"; an attacker encodes attack data so that only legitimate characters are used); Lab 2 attack 7 (`..%2F..%2Fetc%2Fpasswd` passes `validateFilename` because `%` is allowed, then `urlDecode` inside `serveFile` revives `/`; fix: decode once centrally in `processRequest`, then validate, remove the downstream decodes; "simply don't support URL encoding" rejected because encoding is a required feature); L08 v06 (relaxed `@Pattern ^[a-zA-Z'%0-9]{2,50}$` + JPA `AttributeConverter` calling `URLDecoder.decode` + `th:utext` → stored XSS in the admin page; three preconditions; best practices: don't decode, otherwise decode first and validate afterwards, and rely on sink defenses); Lab 1.1 (Base64-encoded cookie decoded into a file path); L04 P2 s43 (`unescape()` re-enables `<`, `>`, `"`).
 - **Applies when:** the code decodes, unescapes, normalizes or converts input anywhere (URL, Base64, HTML entities, Unicode normalization, charset conversion, case folding, path resolution, persistence converters).
@@ -133,7 +133,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-04 — Validation wired and enforced
 
-- **Classification:** Kingdom K1 · STRIDE T · CWE-1173 (Improper Use of Validation Framework), CWE-20 · OWASP A04:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T · CWE-1173 (Improper Use of Validation Framework), CWE-20 · OWASP A06:2025 Insecure Design (A04:2021) · typically a *bug*
 - **Tier:** P2 — framework-specific wiring knowledge needed
 - **Course:** L08 v05 (`@Valid` on the parameter "enforces checking the Bean Validation annotation"; `BindingResult` + `hasErrors()` must be checked before processing; `@Pattern` returns true for `null` → `@NotNull` required; custom `ConstraintValidator` must handle `null` because the annotation may be reused in a REST API; "always a good idea to block requests that do not contain all required parameter values"); L09 s18-19 (class-level `@Validated` is required for constraints on `@PathVariable`/`@RequestParam`); L09 s34 (`MethodArgumentNotValidException`, `ConstraintViolationException` → 400 via `@RestControllerAdvice`).
 - **Applies when:** a declarative validation framework or schema library is used.
@@ -160,7 +160,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-05 — Length, size and count bounds (DoS)
 
-- **Classification:** Kingdom K1 (and K6 Code Quality: memory exhaustion) · STRIDE D · CWE-400, CWE-770, CWE-789, CWE-1284 · OWASP A04:2021 (API4:2023 Unrestricted Resource Consumption [added]) · typically a *bug*
+- **Classification:** Kingdom K1 (and K6 Code Quality: memory exhaustion) · STRIDE D · CWE-400, CWE-770, CWE-789, CWE-1284 · OWASP A06:2025 Insecure Design (A04:2021) (API4:2023 Unrestricted Resource Consumption [added]) · typically a *bug*
 - **Tier:** P2 — availability impact; ASVS L2, CWE-770
 - **Course:** Lab 2 attacks 3-5 (5 GB first line read with `readLine()` → `OutOfMemoryError`; overlong PUT body line; 100 M lines appended to an unbounded `StringBuilder`; fix: `readLineMaxChar(reader, 1000)` for every client read plus a 1000-line cap; raising the heap with `-Xmx10G` is a poor fix that only moves the limit; "there are multiple ways to the same goal; you must close all of them"); L03 s17 (memory leak/exhaustion, "filling a StringBuffer in Java until all memory assigned to the JVM is used up"); L04 P1 s52 (maximum length is part of every allowlist); L08 v05 (`@Size(max = 50)` on the search string); L09 s25 (`@Size(min = 3, max = 12)` username, `@Size(min = 4, max = 20)` password).
 - **Applies when:** always; especially custom network protocols, uploads, bulk/collection inputs, search and pagination.
@@ -170,6 +170,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Strings, arrays, maps in request DTOs without maximum length/items (`List<Integer> productIDs` without `@Size(max = …)`); unbounded `limit`/`pageSize`; unbounded batch endpoints; deep JSON nesting.
   - Server/framework limits disabled or huge (`spring.servlet.multipart.max-file-size=-1`, `express.json({limit: '1gb'})`, nginx `client_max_body_size 0`, `MaxRequestBodySize = null`).
   - Input-controlled allocation sizes or iteration counts (`new byte[len]` from a header field, `range(n)`, `repeat(n)`, `str_repeat`); decompression without size/ratio limits (zip bombs) [added].
+  - GraphQL without query depth, complexity/cost, alias and batch limits and without a persisted-query allowlist (ASVS 5.0 4.3.1, API4:2023); JSON parsers without a maximum nesting depth; `pageSize`/`limit`/`first` arguments without a server-side maximum [added].
 - **Language hints:**
   - Java/Kotlin: `BufferedReader.readLine()`, `InputStream.readAllBytes()`, `IOUtils.toByteArray`, `new byte[Integer.parseInt(…)]`; good: bounded reader, `@Size(max = …)`, `server.tomcat.max-http-form-post-size`, `spring.servlet.multipart.max-*`, Jackson `StreamReadConstraints` [added].
   - JS/TS (Node): `express.json()`/body-parser `limit`, multer/busboy `limits`, `body += chunk` without cap, `Buffer.alloc(userLen)`, `new Array(n)`.
@@ -178,8 +179,9 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Go: `io.ReadAll(r.Body)` without `http.MaxBytesReader`, `bufio.Scanner` with enlarged buffer, `make([]byte, n)` from input.
   - C#: `ReadToEndAsync()` on the body, `[DisableRequestSizeLimit]`, `MaxRequestBodySize = null`; good: `[RequestSizeLimit]`.
   - Ruby: `request.body.read` without limit; missing Rack/Puma body limits.
+  - GraphQL: Apollo Server without `graphql-depth-limit`/`graphql-query-complexity` validation rules or with `allowBatchedHttpRequests: true`; graphql-java without `MaxQueryDepthInstrumentation`/`MaxQueryComplexityInstrumentation`; Graphene/Strawberry without `QueryDepthLimiter`; Hot Chocolate without `AddMaxExecutionDepthRule`/cost analysis; graphql-ruby without `max_depth`/`max_complexity` [added].
   - C: `malloc(len)` with a length field from the packet; unbounded `gets`/`scanf("%s")` (→ MEM).
-- **Pass criteria:** every input has an explicit upper bound (length, size, count, depth, page size) enforced before or while reading; socket/stream reads are bounded per line and in total; limits exist both at server/framework level and per field.
+- **Pass criteria:** every input has an explicit upper bound (length, size, count, depth, page size) enforced before or while reading; socket/stream reads are bounded per line and in total; limits exist both at server/framework level and per field; GraphQL endpoints limit depth, cost, aliases and batch size or accept only persisted queries [added]. Rate, quota and timeout limits on expensive operations → VAL-15.
 - **Verify before reporting:** check server and proxy defaults that already cap sizes (Express JSON default 100 kB, Tomcat POST size, nginx); confirm untrusted clients can reach the endpoint; do not report `readLine()` on trusted local configuration files.
 - **Secure pattern:** bounded readers (Lab 2 `readLineMaxChar(fromClient, 1000)` throwing `IOException("Line too long")` + `if (++lineCount > MAX_LINES)` → NOK); `@Size(max = 50)`; `http.MaxBytesReader`; framework body limits; pagination with a maximum page size; reject (NOK/413/400) when exceeded.
 - **Insufficient fixes / anti-patterns:** more memory or longer timeouts (`-Xmx`, Lab 2 attack 3); fixing only one read path (Lab 2 attack 4); reading everything into memory first and truncating afterwards.
@@ -188,7 +190,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-06 — Client-controlled security state
 
-- **Classification:** Kingdom K7 Encapsulation (hidden fields) / K1 · STRIDE T, E · CWE-472 (External Control of Assumed-Immutable Web Parameter), CWE-642, CWE-602, CWE-807 · OWASP A04:2021, A01:2021 · typically a *flaw* (the design trusts the client)
+- **Classification:** Kingdom K7 Encapsulation (hidden fields) / K1 · STRIDE T, E · CWE-472 (External Control of Assumed-Immutable Web Parameter), CWE-642, CWE-602, CWE-807 · OWASP A06:2025 Insecure Design (A04:2021), A01:2025 Broken Access Control (A01:2021) · typically a *flaw* (the design trusts the client)
 - **Tier:** P1 — client-set price/role; high impact, grep-able
 - **Course:** L03 s18 + notes (authorization level guest/registered/administrator kept in a hidden field; the attacker sets it to administrator in every request; "session state information should only be maintained on the server"); L08 v05 code (`purchase.setTotalPrice(cart.getTotalPrice())` computed server-side; the v01 INSERT injection showed the impact of an attacker-controlled total, -1000); L09 s17 (prices are taken from the DB, never from the client); Exam Q4b (`price=1399.95` and `customer_id` in `POST /shop/doPurchase` → parameter tampering and IDOR); Lab 5.3 (discount method callable by customers); L06 (security decisions made client-side: price calculation, role checks).
 - **Applies when:** requests carry values the server should already know or compute: identity, role, price, total, discount, status, workflow step, ownership, feature flags.
@@ -215,7 +217,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-07 — Type, range and format checks
 
-- **Classification:** Kingdom K1 · STRIDE T, D · CWE-1287 (Improper Validation of Specified Type of Input), CWE-1284, CWE-20 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, D · CWE-1287 (Improper Validation of Specified Type of Input), CWE-1284, CWE-20 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — type/range context needed per field
 - **Course:** L06 s29 ("check length and format (e.g. numeric value between 0 and 1'000'000)"); L08 v05 (`@Min`, `@Max`, `@Past`, `@Future`; custom `@CreditCardCheck` = format regex `^\d{4}[ ]?\d{4}[ ]?\d{4}[ ]?\d{4}$` + Luhn; `int` IDs bound by type → HTTP 400); L09 s18-19 (`@Min(1) @Max(999999) int id`; JSON with wrong types rejected before the controller); Lab 9 (`@PositiveOrZero @Digits(integer = 6, fraction = 2) BigDecimal price`); Lab 8 Ch2 (`from` should be a date and `range` a positive integer, but both were handled as raw strings → code injection); L08 v02 (`findById(int id)` concatenation is not exploitable thanks to the type).
 - **Applies when:** input represents numbers, dates, IDs, enums, booleans, e-mail addresses, URLs, card numbers or other structured values.
@@ -243,7 +245,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-08 — Regex correctness (anchors, ReDoS)
 
-- **Classification:** Kingdom K1 · STRIDE T, D · CWE-777 (Regular Expression without Anchors), CWE-625 (Permissive Regular Expression), CWE-1333 (ReDoS) · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 · STRIDE T, D · CWE-777 (Regular Expression without Anchors), CWE-625 (Permissive Regular Expression), CWE-1333 (ReDoS) · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P2 — anchor bypasses common; ReDoS is L3
 - **Course:** Lab 2 attack 2 (`^(GET|PUT|SYSTEM) [\x21-\x7E][\x20-\x7E]*$`: `^…$` anchors the whole line, explicit printable-ASCII classes); L08 v05 (`^[a-zA-Z']{2,32}$`; regexes are "a natural and very well-suited choice" for whitelisting rules); Exam Q4g (interpret `^[.,% a-zA-Z0-9]{50,500}$`: 50-500 characters of only these classes; no `<`, `>`, quotes → stored XSS not possible as written; caveats: multiline mode, `%` with later decoding); L09 (regexes anchored `^…$`). ReDoS and engine-specific anchor semantics are [added].
 - **Applies when:** regular expressions validate or parse untrusted input.
@@ -270,7 +272,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-09 — Business-rule sanity of input values
 
-- **Classification:** Kingdom K1 (semantic validation) · STRIDE T · CWE-1284 (Improper Validation of Specified Quantity in Input), CWE-840 (Business Logic Errors), CWE-20 · OWASP A04:2021 · *flaw* when the rule is missing in the design, *bug* when implemented incorrectly
+- **Classification:** Kingdom K1 (semantic validation) · STRIDE T · CWE-1284 (Improper Validation of Specified Quantity in Input), CWE-840 (Business Logic Errors), CWE-20 · OWASP A06:2025 Insecure Design (A04:2021) · *flaw* when the rule is missing in the design, *bug* when implemented incorrectly
 - **Tier:** P2 — business-logic understanding required
 - **Course:** L04 P3 s45 notes (tools do not find logic vulnerabilities such as **negative product quantities in the shopping cart** → manual testing/review); L08 v02 (negative total price -1000 "may allow the attacker to receive money via a credit card chargeback"); L09 s17 (purchase accepted only with at least one valid product ID; prices from the DB); Lab 9 (`@PositiveOrZero`, max 2 decimals for prices); Exam Q4b (price tampering); Exam Q3 (strictly validate all trade orders/parameters server-side); L06 s29 (numeric range 0..1'000'000).
 - **Applies when:** input influences money, stock, quotas, points, ratings, time windows, workflow transitions or other values with business meaning.
@@ -297,7 +299,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-10 — Data from other systems treated as untrusted
 
-- **Classification:** Kingdom K1 · STRIDE T, S · CWE-20, CWE-345 (Insufficient Verification of Data Authenticity) · OWASP A04:2021, A08:2021 · typically a *flaw*
+- **Classification:** Kingdom K1 · STRIDE T, S · CWE-20, CWE-345 (Insufficient Verification of Data Authenticity) · OWASP A06:2025 Insecure Design (A04:2021), A08:2025 Software or Data Integrity Failures (A08:2021) · typically a *flaw*
 - **Tier:** P2 — trust boundaries to other systems (API10)
 - **Course:** L03 s8 (data "from users or from other systems"); L04 P1 s11 (injection: data "from a user or another system"); L06 s29 (loyalty-points example: the external service can inject JavaScript; "the service may be malicious or compromised"); L08 v02 (sanitize all data from external components: DB, files, CSV imports, admin tools, third parties; malicious DBA); L10 s27 (the web app should not blindly trust data from the DB); Lab 7 (algorithm name and IV read from an untrusted file header); Exam Q3 (validate responses from external market-data/exchange services).
 - **Applies when:** the application consumes third-party or internal APIs, microservices, webhooks, queues, imported files, DB content written by other components, or file/container metadata.
@@ -307,6 +309,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Webhook handlers without authenticity verification (signature/HMAC) and without payload validation [added].
   - Binary/file formats whose header fields (lengths, algorithm names, offsets, counts) are trusted: `Cipher.getInstance(header.getAlgorithm())`, `new byte[header.length]`.
   - DB/cache values reused in dynamic SQL/commands/templates under "it was validated on the way in" (→ INJ-04 for second-order SQL).
+  - Third-party API consumption (API10:2023) [added]: HTTP clients that follow redirects from third parties blindly (ASVS 5.0 15.3.2), responses read without size or time caps (`requests.get(url)` without `timeout=` and with `.content` on unbounded bodies, `fetch` without `AbortSignal.timeout`, `RestTemplate` with default infinite timeouts), and integration data written to the DB unvalidated.
 - **Language hints:**
   - Java/Kotlin: `RestTemplate`, `WebClient`, `HttpClient.send`, `ObjectMapper.readValue` into a DTO never passed to `Validator.validate`; `@KafkaListener`/JMS listeners.
   - JS/TS (Node): axios/fetch responses spread into models; `JSON.parse` of queue messages.
@@ -315,7 +318,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Go: `http.Get` + `json.Unmarshal` without validation; `binary.Read` of length fields.
   - C#: `HttpClient.GetFromJsonAsync<T>` without validation; `BinaryReader.ReadInt32()` used as a length.
   - Ruby: `Net::HTTP`, Faraday, `JSON.parse`, `CSV.foreach` imports.
-- **Pass criteria:** data crossing any trust boundary into the application (not only from end users) is allowlist-validated before processing; authenticity is verified where the channel can be spoofed; output to sinks still uses sink-specific defenses.
+- **Pass criteria:** data crossing any trust boundary into the application (not only from end users) is allowlist-validated before processing; authenticity is verified where the channel can be spoofed; output to sinks still uses sink-specific defenses; calls to third parties have timeouts, response-size caps and no blind redirect following [added].
 - **Verify before reporting:** identify who controls the other system (same team/trust zone vs third party vs user-writable storage); data written only by this application after validation is lower risk — say so; output encoding is still required (XSS module).
 - **Secure pattern:** the same DTO/schema validation for import and integration paths as for UI paths; verified webhook signatures; a policy for metadata (allowed algorithm list, maximum lengths) instead of letting the header decide.
 - **Insufficient fixes / anti-patterns:** "it's our own service/DB, so it is trusted"; validating at UI entry while imports and integrations bypass it.
@@ -324,7 +327,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-11 — No alternate path bypasses validation
 
-- **Classification:** Kingdom K1 / K3 Security Features (inconsistent enforcement) · STRIDE T, E · CWE-424 (Improper Protection of Alternate Path), CWE-288, CWE-20 · OWASP A04:2021 · typically a *bug*; *flaw* if validation is designed per endpoint instead of at a shared layer
+- **Classification:** Kingdom K1 / K3 Security Features (inconsistent enforcement) · STRIDE T, E · CWE-424 (Improper Protection of Alternate Path), CWE-288, CWE-20 · OWASP A06:2025 Insecure Design (A04:2021) · typically a *bug*; *flaw* if validation is designed per endpoint instead of at a shared layer
 - **Tier:** P2 — needs route and service-call mapping
 - **Course:** L09 Lab 9 Task 2.1 (login validation in wrapper `POST /public/login-check` bypassed by posting directly to Spring Security's `/public/login`, which is always permitted because of `.loginPage("/public/login")`; fix: a filter that rejects direct client POSTs with 403 while internal forwards still work; "implementing security features can be tricky … importance of understanding the underlying framework"); Lab 2 attacks 3→4 (one `readLine()` fixed, the others not); L09 s7 (REST API needs the same security level as the SSR app; shared `Marketplace-common`); L04 App s27-31 (APIs are often less protected; "don't assume the attacker won't find out how the API works").
 - **Applies when:** the same operation is reachable via several routes (web + REST, API versions, mobile API, GraphQL, batch/import, admin tools, framework default endpoints, message consumers).
@@ -351,7 +354,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-12 — Malformed input cannot crash parsing
 
-- **Classification:** Kingdom K1 / K5 Error Handling · STRIDE D · CWE-248 (Uncaught Exception), CWE-129, CWE-476, CWE-20 · OWASP A04:2021 · typically a *bug*
+- **Classification:** Kingdom K1 / K5 Error Handling · STRIDE D · CWE-248 (Uncaught Exception), CWE-129, CWE-476, CWE-20 · OWASP A10:2025 Mishandling of Exceptional Conditions [added], A06:2025 Insecure Design (A04:2021) · typically a *bug*
 - **Tier:** P2 — crash/DoS robustness; A10:2025
 - **Course:** Lab 2 attack 2 (empty line → `indexOf(' ')` = -1 → `substring(0, -1)` → `StringIndexOutOfBoundsException`; only `IOException` is caught → the single-threaded server dies; fix: `validateFirstLineOfRequest` with an anchored regex before parsing; just catching the exception is not the intended fix); Lab 2 PFS-9 [added] (`URLDecoder.decode` throws `IllegalArgumentException` on malformed `%`); L08 v05 (custom validators must handle `null`); L09 s34 (malformed JSON → generic 400 via the exception handler); L03 s10, s17 (unchecked return values and null dereference → availability problems).
 - **Applies when:** code parses protocol lines, headers, tokens, paths, CSV or custom formats, or splits/indexes input manually.
@@ -378,7 +381,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-13 — Control chars, NUL, Unicode and case handling
 
-- **Classification:** Kingdom K1 (Representation) · STRIDE T, S · CWE-158 (Improper Neutralization of Null Byte), CWE-176 (Improper Handling of Unicode Encoding), CWE-178 (Improper Handling of Case Sensitivity), CWE-20 · OWASP A03:2021 · typically a *bug*
+- **Classification:** Kingdom K1 (Representation) · STRIDE T, S · CWE-158 (Improper Neutralization of Null Byte), CWE-176 (Improper Handling of Unicode Encoding), CWE-178 (Improper Handling of Case Sensitivity), CWE-20 · OWASP A05:2025 Injection (A03:2021) · typically a *bug*
 - **Tier:** P3 — Unicode/NUL edge cases, advanced
 - **Course:** Lab 2 attack 2 (classes `[\x21-\x7E]`/`[\x20-\x7E]` deliberately exclude control characters); L04 App s57 and Lab 8 Ch4 (CR/LF must not reach response headers — injection side in INJ-13); Lab 8 Ch6 (case-sensitive check of `none` bypassed with `None`/`NONE`); L03 s8 (different representations of the same data). NUL-byte truncation, Unicode normalization and homoglyphs are [added].
 - **Applies when:** free text or identifiers are accepted (names, usernames, file names, header values, IDs, tokens).
@@ -406,7 +409,7 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 
 ### VAL-14 — Accepted content types and parser features
 
-- **Classification:** Kingdom K1 / K* Environment (framework configuration) · STRIDE T · CWE-20, CWE-436 (Interpretation Conflict), CWE-235 (Improper Handling of Extra Parameters) · OWASP A05:2021 · typically a configuration *bug*
+- **Classification:** Kingdom K1 / K* Environment (framework configuration) · STRIDE T · CWE-20, CWE-436 (Interpretation Conflict), CWE-235 (Improper Handling of Extra Parameters) · OWASP A02:2025 Security Misconfiguration (A05:2021) · typically a configuration *bug*
 - **Tier:** P3 — parser differentials and HPP, advanced
 - **Course:** L04 P1 s56 notes ("sometimes the backend is implemented/configured to accept both JSON and XML data, even if the client-side only sends JSON data" → XXE surface); L04 P1 s59 (prefer less complex formats such as JSON); L09 (`consumes = MediaType.APPLICATION_JSON_VALUE` / `produces = …` restrict content types; JSON that cannot be bound is rejected before the controller); Lab 8 Ch8 (API ignores `Content-Type`; `text/plain` is accepted, which turns a JSON call into a CSRF-able simple request); Lab 2 attack 7 (supporting encoding schemes is dangerous and a frequent source of overlooked bypasses).
 - **Applies when:** endpoints accept request bodies or parse structured formats.
@@ -415,6 +418,8 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Bodies parsed regardless of `Content-Type` (`JSON.parse(rawBody)` for `text/plain`, `get_json(force=True)`).
   - Optional parser features enabled without need: YAML full loaders, polymorphic typing, XML DTDs (→ INJ-07/INJ-08), nested-object query parsing (`qs` `extended: true`, PHP `a[b][c]=`), lenient JSON (comments, NaN), duplicate keys [added].
   - Different components interpreting the same input differently (proxy vs app handling duplicate parameters — HTTP parameter pollution) [added].
+  - Merged parameter sources that let a query parameter override a body or cookie value (or the reverse): PHP `$_REQUEST`, Flask `request.values`, ASP.NET `Request["x"]`, Rails `params` (path + query + body), Express `req.param()` (ASVS 5.0 15.3.7) [added].
+  - JSON parser differentials between services (gateway vs backend, signer vs verifier): duplicate keys (first vs last wins), big numbers and float precision, comments or trailing commas accepted by one side, Unicode escapes and invalid surrogates (ASVS 5.0 1.5.3) [added].
 - **Language hints:**
   - Java/Kotlin: `@PostMapping` without `consumes =`; `jackson-dataformat-xml` dependency (adds XML to every endpoint) [added]; `@RequestBody String` parsed manually.
   - JS/TS (Node): `express.urlencoded({ extended: true })`, `bodyParser.text({ type: '*/*' })`, `express.json({ type: '*/*' })`.
@@ -423,12 +428,39 @@ Note: API and library names in "Language hints" are auditor aids, not course con
   - Go: `json.Unmarshal(body)` without checking `Content-Type`; good: `decoder.DisallowUnknownFields()`.
   - C#: good: `[Consumes("application/json")]`; risky: `AddXmlSerializerFormatters()` without need.
   - Ruby: XML parameter parsing in old Rails; `params` merging JSON/XML/form transparently.
-- **Pass criteria:** each endpoint accepts only the media types it needs (others → 415), uses one well-configured parser, rejects unknown or duplicate security-relevant fields, and has unneeded parser features disabled.
+- **Pass criteria:** each endpoint accepts only the media types it needs (others → 415), uses one well-configured parser, rejects unknown or duplicate security-relevant fields, and has unneeded parser features disabled; each value is read from one declared source (query, body or cookie), and components that pass the same document to each other parse it the same way [added].
 - **Verify before reporting:** check global content-negotiation configuration; show that an alternative format reaches a parser with extra attack surface (entities, polymorphic types) or changes CSRF properties; otherwise Low.
 - **Secure pattern:** `consumes = MediaType.APPLICATION_JSON_VALUE` / `[Consumes]`; strict JSON parsing for security-relevant DTOs (`DisallowUnknownFields`, `FAIL_ON_UNKNOWN_PROPERTIES`); prefer JSON over XML (L04 P1 s59).
 - **Insufficient fixes / anti-patterns:** "the client only sends JSON, so XML cannot happen"; validating content after a permissive parser already resolved entities or types.
 - **Rating hints:** Low by itself; raise to the rating of the attack it enables (XXE, deserialization, CSRF via simple request).
 - **Fix constraints (for remediation tasks):** inventory the content types of all legitimate clients (mobile apps, integrations, legacy form posts) before restricting. Regression test: every documented client request still succeeds; an XML or `text/plain` body to a JSON endpoint is rejected with 415.
+
+### VAL-15 — Rate, quota, cost and time limits on expensive operations [added]
+
+- **Classification:** Kingdom K1 / K* Environment (resource control) · STRIDE D · CWE-770 (Allocation of Resources Without Limits or Throttling), CWE-799 (Improper Control of Interaction Frequency), CWE-400 · OWASP A06:2025 Insecure Design (A04:2021); API4:2023 Unrestricted Resource Consumption, API6:2023 Unrestricted Access to Sensitive Business Flows; ASVS 5.0 2.4.1, 15.2.2 · typically a *flaw* (no limit designed); *bug* when a limiter exists but is not mounted or keyed wrongly
+- **Tier:** P2 — you need to know which operations are costly; ASVS L2, CWE-770 is #25 of the CWE Top 25 2025
+- **Course:** [added] — not taught as a check. Course basis: Lab 2 attacks 3-5 (bound everything, close every path; more memory is no fix); Exam Q1b (availability ranks below confidentiality/integrity, so rate accordingly).
+- **Applies when:** the application exposes operations that cost money or significant CPU, memory, I/O or third-party quota per request: SMS/voice/e-mail sending, LLM/model API calls, geocoding, KYC or payment lookups, PDF/image/video rendering, exports, archive building, full-text or regex search, unauthenticated password hashing, job enqueueing or fan-out.
+- **Look for:**
+  - Calls to paid or slow third parties (SMS/voice, e-mail, LLM/model APIs, geocoding, KYC) with no per-principal limiter, quota or budget in the call path.
+  - Heavy per-request work without limit or timeout: PDF/image/video rendering, exports, archive building, unauthenticated hashing, large regex or search queries.
+  - Limiter middleware that exists but is not mounted on these routes, is keyed on a spoofable `X-Forwarded-For`, or keeps its counters per process behind several replicas (in-memory store).
+  - Outbound calls without timeouts or with unbounded retries.
+  - Enqueue or fan-out endpoints without per-user quotas (batch size, number of recipients, jobs per minute); LLM calls without `max_tokens` or a per-user token budget.
+- **Language hints:**
+  - Java/Kotlin: Bucket4j/Resilience4j `RateLimiter` absent on costly controllers; `RestTemplate`/`HttpClient` without connect/read timeouts (defaults are infinite); `@Async` fan-out without a bounded executor.
+  - JS/TS (Node): `express-rate-limit`/`rate-limiter-flexible` with the default memory store behind several instances, or `app.set('trust proxy', true)` with keys from `X-Forwarded-For`; `fetch` without `AbortSignal.timeout`; `axios` without `timeout`.
+  - Python: `requests.*`/`httpx` without `timeout=`; `slowapi`/`django-ratelimit`/Flask-Limiter missing on costly views or using `memory://` storage in multi-worker deployments; Celery `.delay()` from request data without quotas.
+  - PHP: Laravel `throttle` middleware absent on costly routes; Guzzle without `timeout`/`connect_timeout`; `curl` without `CURLOPT_TIMEOUT`.
+  - Go: `http.Client{}` without `Timeout`; `golang.org/x/time/rate` limiter missing or global instead of per principal; unbounded goroutine fan-out per request.
+  - C#: `AddRateLimiter`/`[EnableRateLimiting]` missing on costly endpoints; `HttpClient` with `Timeout = Infinite`; Polly retries without a cap.
+  - Ruby: `rack-attack` rules absent for costly paths or keyed on `req.ip` behind an untrusted proxy chain; `Net::HTTP` without `read_timeout`; Sidekiq jobs enqueued per request without limits.
+- **Pass criteria:** every expensive or billable operation has a per-principal limit and a global limit (or budget) plus a timeout, enforced before the cost is incurred; limiter state is shared across instances; the limiter key cannot be chosen by the client; outbound calls have timeouts and bounded retries.
+- **Verify before reporting:** limits may live in an API gateway, reverse proxy or provider console outside the repository → not_verified with the assumption stated, not fail; confirm the operation is reachable by untrusted or low-privileged principals and really costly (a cheap cached lookup is not). Ownership: login and credential throttling → AUTHN-04; input size bounds → VAL-05; upload limits → FILE-14; limit races → RACE-05; business-flow abuse at design level → DESIGN-18.
+- **Secure pattern:** a shared-store limiter (Redis) keyed on the authenticated principal (and the real client IP from a trusted proxy hop for anonymous calls), with per-operation quotas and a global budget; explicit timeouts and capped retries with backoff on every outbound call; asynchronous jobs with per-user queue limits; `max_tokens` and per-user token budgets for model calls.
+- **Insufficient fixes / anti-patterns:** client-side throttling or disabled buttons; CAPTCHA only on the UI while the API stays open; per-process in-memory counters behind a load balancer; limits keyed on `X-Forwarded-For`; scaling up instead of limiting (cf. `-Xmx`, Lab 2 attack 3).
+- **Rating hints:** Medium by default (availability or cost); High when an anonymous caller can cause direct financial loss (SMS pumping, paid model or API quota exhaustion) or take down a shared service; Low when only authenticated, trusted users reach it and a gateway limit is documented.
+- **Fix constraints (for remediation tasks):** set limits above the observed legitimate peak (check logs, batch jobs, integration partners); return 429 with `Retry-After` in the format clients already handle; exempt internal service accounts explicitly, not by IP. Regression test: N+1 calls within the window yield 429 and no further side effect (no SMS sent, no job queued); normal usage stays below the limit.
 
 ## Course lessons & pitfalls (quick reference)
 - **Allowlist, not denylist; reject, don't repair.** "With blacklisting it's easy to forget something"; removing/escaping characters has unforeseeable side effects (L06 s29-30; L08 v05; Lab 4.7 `onerror`; Lab 8 Ch6 `None`).
@@ -457,4 +489,4 @@ Note: API and library names in "Language hints" are auditor aids, not course con
 - **MEM** owns C/C++ bounds checks, integer overflow and format strings.
 - **RACE** owns TOCTOU between a check and the use of a file or state, and concurrent abuse of limits (RACE-05).
 - **CFG** owns server-wide hardening defaults, reliance on a WAF as the control (CFG-18) and vulnerable versions of validation/parser libraries.
-- **DESIGN** owns missing trust-boundary analysis and business-workflow design; **MOB** owns mobile-client-side checks (which never replace server validation).
+- **DESIGN** owns missing trust-boundary analysis and business-workflow design (DESIGN-18 for business-flow abuse); VAL-15 owns the code-level rate, quota, cost and timeout limits on expensive non-login operations; **MOB** owns mobile-client-side checks (which never replace server validation).

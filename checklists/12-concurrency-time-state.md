@@ -1,11 +1,11 @@
 ---
 id: RACE
 title: Concurrency, Time and State
-version: 1.0
+version: 1.1
 partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L03 K4 (L03/s13-14, s21-22); L05/s25-31; L04 P2 (response-time enumeration); L03/s18 (server-side state); L06/s12 (Fail Securely); L10 FunnyMoney R13 (non-reusable confirmations); Lab 2 (single-threaded server DoS); Exam Q4e, Q5
-standards: CWE-362; CWE-367; CWE-366; CWE-833; CWE-208; CWE-384; CWE-377; CWE-841; CWE-837; OWASP A04:2021; OWASP ASVS 4.0 V1.11.3, V11.1.1, V11.1.6; OWASP API6:2023
+standards: CWE-362; CWE-613; CWE-294; CWE-367; CWE-366; CWE-833; CWE-208; CWE-384; CWE-377; CWE-841; CWE-837; OWASP A06:2025 Insecure Design (A04:2021); OWASP ASVS 5.0 V2.3, V15.4 (4.0 V1.11.3, V11.1.1, V11.1.6); OWASP API6:2023
 ---
 
 # Concurrency, Time and State
@@ -58,6 +58,7 @@ named below belong in the regression tests of the remediation.
    - Secret comparisons with `==`/`equals`/`strcmp`/`memcmp`/`Arrays.equals`.
    - Login, privilege-change and logout handlers (session renewal).
    - Multi-step flows (server-side state, single use, binding).
+   - Expiry and time-window checks (tokens, OTPs, links, replay and rate windows) and their clock source (RACE-15).
 6. **Check locking discipline:** acquisition order, release in `finally`/`defer`/RAII, blocking calls under locks, timeouts. Also single-threaded servers and loops where one slow or crashing request stops everyone.
 7. Decide every check (pass / fail / partial / na / not_verified) with file:line evidence. For each finding, write the interleaving that breaks the invariant ("request A reads …, request B reads …, A writes …, B writes …"), the deployment assumption (threads, workers, replicas) and the attacker's control over timing. An attacker can usually send many parallel requests.
 
@@ -65,7 +66,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-01 — Shared mutable state in concurrently executed code
 
-- **Classification:** Kingdom K4 Time and State [L05/s27] · STRIDE S, I, T · CWE-362, CWE-366, CWE-567, CWE-488 · OWASP ASVS 4.0 V1.11.3 · typically a *bug*. It is a *flaw* when the architecture keeps per-user state in singletons by design.
+- **Classification:** Kingdom K4 Time and State [L05/s27] · STRIDE S, I, T · CWE-362, CWE-366, CWE-567, CWE-488 · OWASP ASVS 5.0 V15.4.1 (4.0 V1.11.3) · typically a *bug*. It is a *flaw* when the architecture keeps per-user state in singletons by design.
 - **Tier:** P2 — shared mutable state needs concurrency reasoning
 - **Course:**
   - `SessionIDGenerator` [L05/s26-27] has `private static String newSessionID;`, written by `createSessionID()` and read by `getSessionID()`.
@@ -131,7 +132,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-03 — Lost update: non-atomic read-modify-write on balances, stock and counters `[added]`
 
-- **Classification:** Kingdom K4 Time and State · STRIDE T, R · CWE-362, CWE-366, CWE-667 · OWASP A04:2021 · OWASP ASVS 4.0 V1.11.3, V11.1.6 · typically a *bug*
+- **Classification:** Kingdom K4 Time and State · STRIDE T, R · CWE-362, CWE-366, CWE-667 · OWASP A06:2025 Insecure Design (A04:2021) · OWASP ASVS 5.0 V15.4, V2.3 (4.0 V1.11.3, V11.1.6) · typically a *bug*
 - **Tier:** P2 — lost updates on money, ASVS L2
 - **Course:** `[added]`. The course gives the general race definition [L05/s25] and the in-memory shared-state form [L05/s26-27]. It does not teach lost updates or check-then-act in databases. Mention this provenance in findings.
 - **Applies when:** the application updates numeric or state values that matter for security, money or limits.
@@ -161,7 +162,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-04 — Check-then-act on database state without constraint, lock or transaction `[added]`
 
-- **Classification:** Kingdom K4 Time and State · STRIDE T, S, E · CWE-367, CWE-362 · OWASP A04:2021 · OWASP ASVS 4.0 V11.1.6 · typically a *bug*. It is a *flaw* if the data model has no uniqueness or consistency enforcement by design.
+- **Classification:** Kingdom K4 Time and State · STRIDE T, S, E · CWE-367, CWE-362 · OWASP A06:2025 Insecure Design (A04:2021) · OWASP ASVS 5.0 V2.3, V15.4.2 (4.0 V11.1.6) · typically a *bug*. It is a *flaw* if the data model has no uniqueness or consistency enforcement by design.
 - **Tier:** P2 — check-then-act needs schema and flow
 - **Course:** `[added]`, the database analogue of TOCTOU. A check comes before the use, and "at the time of use, the program assumes the check still applies" [L05/s28]. The course fix "don't do your own checks, let the authority enforce them" (the OS, [L05/s31]) maps to letting the database enforce uniqueness and consistency.
 - **Applies when:** the application checks for existence, uniqueness or availability and then creates or modifies state.
@@ -184,7 +185,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-05 — Limits and single-use items under concurrent requests (double spending) `[added]`
 
-- **Classification:** Kingdom K4 Time and State · STRIDE T, R, E · CWE-362, CWE-367, CWE-837, CWE-799 · OWASP A04:2021, API6:2023 · OWASP ASVS 4.0 V1.11.3 · a *bug*, or a *flaw* when no single-use or limit enforcement exists by design
+- **Classification:** Kingdom K4 Time and State · STRIDE T, R, E · CWE-362, CWE-367, CWE-837, CWE-799 · OWASP A06:2025 Insecure Design (A04:2021), API6:2023 · OWASP ASVS 5.0 V2.3.2, V2.3.4 (4.0 V1.11.3) · a *bug*, or a *flaw* when no single-use or limit enforcement exists by design
 - **Tier:** P2 — double spending; frequently exploited, needs tracing
 - **Course:** `[added]`. The course has no race lab, and no double-order race was found in the course labs. Related course requirements:
   - Exam Q5: one vote per authenticated device; replay protection with nonces or sequence numbers.
@@ -196,6 +197,7 @@ named below belong in the regression tests of the remediation.
   - Per-user or per-account limits implemented as read-check-increment: withdrawal and transfer limits, daily quotas, votes/likes/ratings, number of free items, storage quotas, rate-limit and lockout counters.
   - Payment flows where the wallet debit and order creation are not one transaction; refunds or cancellations that can run twice; webhook and callback handlers without idempotency (providers retry).
   - State-changing POST/PUT endpoints with financial effect that lack idempotency keys (double-click, client retries).
+  - Automatic retries of non-idempotent calls (HTTP client retry middleware, SDK retries, queue redelivery) without an idempotency key duplicate the side effect. Bounding the retries themselves is ERR-15 `[added]`.
 - **Language hints:** SQL atomic consume `UPDATE coupons SET used_at = now(), used_by = :u WHERE code = :c AND used_at IS NULL`, proceeding only if exactly 1 row is affected · Redis `SET key val NX EX ttl`, `INCR` + compare in Lua · Java `@Transactional` + `PESSIMISTIC_WRITE` or `@Version` · Django `select_for_update()`, `QuerySet.update()` returns the row count · Rails `with_lock`, `update_all` returns the row count · Node one statement, no `await` between check and mark · Go/C# conditional update + `RowsAffected`; `Interlocked.CompareExchange` for in-memory flags.
 - **Pass criteria:**
   - Every single-use or limited action is consumed atomically ("consume first, then act") across all instances, using a conditional update with an affected-row check, a unique constraint on (item, user) or a row lock.
@@ -213,7 +215,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-06 — File TOCTOU: check by name, then use by name
 
-- **Classification:** Kingdom K4 Time and State [L03/s14; L05/s28] · STRIDE E, T, I · CWE-367, CWE-59, CWE-363 · OWASP ASVS 4.0 V11.1.6 · typically a *bug*
+- **Classification:** Kingdom K4 Time and State [L03/s14; L05/s28] · STRIDE E, T, I · CWE-367, CWE-59, CWE-363 · OWASP ASVS 5.0 V2.3, V15.4.2 (4.0 V11.1.6) · typically a *bug*
 - **Tier:** P3 — file TOCTOU mostly privileged/native, ASVS L3
 - **Course:**
   - The setuid program [L05/s29] runs `if (!access(file, W_OK)) { … fd = fopen(file, "w+"); … }`.
@@ -270,7 +272,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-08 — Timing side channel in secret comparison
 
-- **Classification:** Kingdom K4 Time and State — timing issue [L03/s21-22] · STRIDE I, S · CWE-208, CWE-385 · OWASP A07:2021 (authentication secrets) / A02:2021 (MAC verification) · typically a *bug*
+- **Classification:** Kingdom K4 Time and State — timing issue [L03/s21-22] · STRIDE I, S · CWE-208, CWE-385 · OWASP A07:2025 Authentication Failures (A07:2021; authentication secrets) / A04:2025 Cryptographic Failures (A02:2021; MAC verification) · typically a *bug*
 - **Tier:** P3 — timing side channel, by tier definition
 - **Course:**
   - Find-the-Security-Error Exercise 2 [L03/s21]: `checkPassword()` first returns `false` if the lengths differ, then returns at the **first** wrong character.
@@ -312,7 +314,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-09 — Session ID not renewed across authentication boundaries
 
-- **Classification:** Kingdom K4 Time and State [L03/s14] · STRIDE S, E · CWE-384 · OWASP A07:2021 · OWASP ASVS 4.0 V3.2.1 · typically a *bug*. It is a *flaw* if the session management is home-made without renewal by design.
+- **Classification:** Kingdom K4 Time and State [L03/s14] · STRIDE S, E · CWE-384 · OWASP A07:2025 Authentication Failures (A07:2021) · OWASP ASVS 5.0 V7.2.4 (4.0 V3.2.1) · typically a *bug*. It is a *flaw* if the session management is home-made without renewal by design.
 - **Tier:** P1 — session fixation, quick framework check
 - **Course:**
   - "Using the same session ID across authentication boundaries may allow an attacker to hijack authenticated sessions" [L03/s14].
@@ -334,7 +336,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-10 — Multi-step workflow state can be skipped, reordered or replayed `[added]`
 
-- **Classification:** Kingdom K4 Time and State (state), or Kingdom K7 Encapsulation when the state is kept on the client [L03/s18] · STRIDE T, R, E · CWE-841, CWE-294, CWE-372, CWE-642 · OWASP A04:2021, API6:2023 · OWASP ASVS 4.0 V11.1.1 · typically a *flaw*
+- **Classification:** Kingdom K4 Time and State (state), or Kingdom K7 Encapsulation when the state is kept on the client [L03/s18] · STRIDE T, R, E · CWE-841, CWE-294, CWE-372, CWE-642 · OWASP A06:2025 Insecure Design (A04:2021), API6:2023 · OWASP ASVS 5.0 V2.3.1 (4.0 V11.1.1) · typically a *flaw*
 - **Tier:** P2 — workflow bypass needs flow modelling (ASVS L1)
 - **Course:** `[added]` as a check. Course anchors:
   - "Session state information should only be maintained on the server" [L03/s18 notes; K7 hidden fields].
@@ -387,7 +389,7 @@ named below belong in the regression tests of the remediation.
 
 ### RACE-12 — State leaking between requests or users via thread reuse, pooling or caching `[added]`
 
-- **Classification:** Kingdom K7 Encapsulation (`[added]` mapping: original 7PK "Data Leaking Between Users"; course K7 goal [L03/s18]) · STRIDE I, S · CWE-488, CWE-524, CWE-226 · OWASP A01:2021 · typically a *bug*
+- **Classification:** Kingdom K7 Encapsulation (`[added]` mapping: original 7PK "Data Leaking Between Users"; course K7 goal [L03/s18]) · STRIDE I, S · CWE-488, CWE-524, CWE-226 · OWASP A01:2025 Broken Access Control (A01:2021) · typically a *bug*
 - **Tier:** P2 — cross-user leakage via pooling or caching
 - **Course:** `[added]`. It protects the course's K7 goal "make sure that one user of a web application cannot access the data of another current user" [L03/s18]. Lab 6 §5 (Heartbleed) shows how reused memory leaks earlier requests' data.
 - **Applies when:** the application uses thread pools with per-thread storage, object or buffer pools, or caches that may hold per-user data.
@@ -420,9 +422,10 @@ named below belong in the regression tests of the remediation.
   - Blocking I/O, remote calls, user-controlled waits or `await` while holding a lock; `wait()`/`join()` without a timeout.
   - Single-threaded accept loops or event loops doing blocking or CPU-heavy work per request (sync file or crypto APIs, catastrophic regexes); an uncaught exception that ends the whole server [Lab 2].
   - Unbounded thread, goroutine or task creation per request; unbounded queues; pool exhaustion caused by long transactions that hold locks.
+  - Starvation: one pool or queue shared by cheap and expensive work, or by all tenants, without fairness, priorities or per-tenant/per-endpoint limits, so one user's slow requests block everyone (ASVS 5.0 15.4.4) `[added]`.
   - `synchronized` on publicly reachable objects or interned strings (`synchronized ("lock")`, `synchronized (this)` in a library class) `[added]`; deprecated `Thread.stop/suspend/resume`.
 - **Language hints:** Java `ReentrantLock` + `try/finally`, `tryLock(timeout)`, bounded `ThreadPoolExecutor` · Go `defer mu.Unlock()`, `context.WithTimeout`, `go vet` (copylocks) · C# `lock` (never on `this`/`typeof`/strings), `SemaphoreSlim.WaitAsync(timeout)`, sync-over-async deadlocks with `.Result`/`.Wait()` `[added]` · Python `with lock:`, `asyncio.wait_for` · Node: no `*Sync` APIs in handlers; worker threads for CPU work · C `pthread_mutex_timedlock`, consistent order, RAII in C++ (`std::scoped_lock` for several mutexes) · SQL: lock rows in a deterministic order (`ORDER BY id FOR UPDATE`), lock timeouts.
-- **Pass criteria:** locks are taken in a global order and released in `finally`/`defer`/RAII, and not held across blocking calls. Waits have timeouts. Concurrency is bounded. A failing or slow request cannot stop the service.
+- **Pass criteria:** locks are taken in a global order and released in `finally`/`defer`/RAII, and not held across blocking calls. Waits have timeouts. Concurrency is bounded. Pools are fair or partitioned (bulkheads) so no caller can starve the others `[added]`. A failing or slow request cannot stop the service.
 - **Verify before reporting:** are the paths reachable concurrently, and can the attacker trigger the slow or blocking path or the lock-order inversion (for example by choosing the order of accounts in a transfer)?
 - **Secure pattern:** order locks by resource id; `std::scoped_lock(a, b)`; `try/finally`; timeouts; bounded executors; per-request error isolation.
 - **Insufficient fixes / anti-patterns:** restarting the service as the "fix"; catching and ignoring `InterruptedException` `[added]`; one global lock (removes the deadlock, creates a DoS bottleneck).
@@ -448,6 +451,26 @@ named below belong in the regression tests of the remediation.
 - **Insufficient fixes / anti-patterns:** blocking signals only on some paths; "the handler is tiny" when it still calls `free`/`syslog`.
 - **Rating hints:** setuid or root program whose handler can re-enter cleanup code (double free) → high. Ordinary daemon → low/medium (crash).
 - **Fix constraints (for remediation tasks):** keep the shutdown and reload semantics. Test by sending signals repeatedly during long-running operations.
+
+### RACE-15 — Time handling in security decisions: clock source, time zones and skew `[added]`
+
+- **Classification:** Kingdom K4 Time and State · STRIDE S, T, E · CWE-613, CWE-324, CWE-294, CWE-682 · OWASP A07:2025 Authentication Failures (A07:2021), A06:2025 Insecure Design (A04:2021) · typically a *bug*
+- **Tier:** P3 — expiry and window logic errors; thin standards backing, needs time-semantics review
+- **Course:** `[added]`. It builds on the course's replay protection with timestamps or nonces (Lab 7, Exam Q5) and on confirmations that are valid only for the current process (FunnyMoney R13): a timestamp protects only if it is compared correctly. Mention this provenance in findings.
+- **Applies when:** the code decides validity by time: token, OTP, link, session or certificate expiry, replay windows, rate-limit or lockout windows, time-based access rules.
+- **Look for:**
+  - Expiry compared with naive or local datetimes, or naive and aware values mixed: Python `datetime.now()`/`utcnow()` (naive) against an aware `expires_at`; Java `LocalDateTime.now()` for expiry; JS `new Date("2026-01-01T10:00")` parsed as local time; SQL `now()` against `TIMESTAMP WITHOUT TIME ZONE` columns.
+  - Client-supplied timestamps trusted for freshness or ordering (`X-Timestamp`, `issued_at` in the body) without a server-side bound and a nonce.
+  - Large or unbounded clock-skew leeway in token validation (`leeway=3600`, `clockTolerance`, `ClockSkew = TimeSpan.FromHours(…)`), or expiry not checked at all (`verify_exp: False`, `ignoreExpiration: true`).
+  - Wall clock used for durations and rate windows (`System.currentTimeMillis()`, `time.time()`, `Date.now()`), so NTP steps or DST shift the window. Seconds and milliseconds mixed up (`Date.now()` compared with JWT `exp` in seconds).
+  - Expiry stored but not enforced on the server (shown only in the UI), or compared in the wrong direction or unit.
+- **Language hints:** Python `datetime.now(timezone.utc)`, `time.monotonic()` for durations, PyJWT `leeway` · Java `Instant.now()`, an injected `Clock`, `System.nanoTime()` for durations, jjwt `clockSkewSeconds` · Node `Date.now()` is ms while JWT `exp` is s; `jsonwebtoken` `clockTolerance`, `ignoreExpiration` · Go `time.Now()` carries a monotonic reading, use `time.Since` · C# `DateTimeOffset.UtcNow`, `TokenValidationParameters.ClockSkew` (default 5 min) · SQL `timestamptz`.
+- **Pass criteria:** expiry and windows are computed on the server from a trusted clock in UTC with zone-aware types. Durations use a monotonic clock. Units are consistent. Skew leeway is small (seconds to a few minutes). Client timestamps are bounded and combined with nonces.
+- **Verify before reporting:** does the error extend validity or open a replay window (security impact), or is it cosmetic? Does the server run in UTC anyway (containers often do), which makes naive datetimes consistent? Does the token library already check `exp`?
+- **Secure pattern:** store `expires_at = now_utc() + ttl` as `timestamptz` and check `now_utc() < expires_at` on the server; replay protection with a nonce plus a timestamp within ±N minutes; leeway ≤ 60 s.
+- **Insufficient fixes / anti-patterns:** expiry enforced only in the client; widening the leeway to "fix" clock problems; converting with a fixed offset that ignores DST.
+- **Rating hints:** reset links, OTPs or sessions that stay valid hours longer than intended, or replayable signed requests → medium/high depending on the protected action. An off-by-one-hour error on low-value items → low.
+- **Fix constraints (for remediation tasks):** existing stored timestamps may need a migration to zone-aware types; keep the tolerated skew for legitimate clients. Tests with a frozen clock (freezegun, `Clock.fixed`, fake timers) at expiry − 1 s, at expiry, at expiry + 1 s and across a DST change.
 
 ## Course lessons & pitfalls (quick reference)
 - Race condition: "the actual timing and interleaving of multiple threads or processes" influences correctness [L05/s25]. Most races are availability problems, but they can be much worse (two users sharing one session ID [L05/s27]).
@@ -475,4 +498,6 @@ named below belong in the regression tests of the remediation.
   - CSRF → WEB.
   - Memory corruption caused by data races in native code (use-after-free, double free) → report once, here or under MEM-08, with a cross-reference.
   - Unbounded input causing resource exhaustion → VAL/MEM. RACE-13 covers locks, blocking and unbounded concurrency.
+  - Timeouts and retry policy of outbound calls → ERR-15. Partial state left by an exception (rollback, compensation) → ERR-16; RACE-03/05 cover partial state caused by concurrency.
+  - Token and session lifetime policy → SESS. RACE-15 covers how expiry and time windows are computed and compared.
 - **Evidence:** auditors do not run load or race tests against the target. A finding is supported by the code path, the deployment's concurrency model and a concrete interleaving. Concurrent-request tests belong in the remediation's regression tests.
