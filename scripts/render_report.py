@@ -713,7 +713,7 @@ def matrix_html(rated):
     return "".join(o)
 
 
-_CAND_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,7}-\d{3})\b")
+_CAND_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,7}-(?:[A-Z]-?)?\d{3})\b")
 
 
 _SELFREF_RE = re.compile(r"\b(F-\d{3})((?:\s*(?:/|,|und|and)\s*\1\b)+)")
