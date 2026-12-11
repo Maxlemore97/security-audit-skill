@@ -38,6 +38,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-01 — Session IDs and opaque tokens are long and CSPRNG-generated
 
 - **Classification:** Kingdom K* Environment (web framework: weak session IDs) / K3 Security Features (insecure randomness) · STRIDE S · CWE-330, CWE-331, CWE-334, CWE-338, CWE-6 · OWASP A07:2021, A02:2021 · a *bug* (custom generator) or misconfiguration
+- **Tier:** P1 — custom ID generators grep-able; 7.2.3 L1
 - **Course:**
   - L03 s.19 K*: "insufficient session ID length or randomness (may allow session ID guessing attacks)".
   - L03 s.12 K3: insecure PRNGs, or secure ones seeded predictably.
@@ -111,6 +112,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-02 — Token signature verified with a pinned algorithm (no alg=none, no algorithm confusion)
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, T, E · CWE-347, CWE-345, CWE-327, CWE-287 · OWASP A02:2021, A07:2021, API2:2023 · typically a *bug*
+- **Tier:** P1 — unverified JWT/alg confusion, critical
 - **Course:**
   - Lab 8 Ch6 (SCHOGGI):
     - The JWT sits in an HttpOnly cookie `token`, header `{"typ":"JWT","alg":"HS256"}`, payload with `uid` and no role.
@@ -204,6 +206,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-03 — Token signing secrets and keys are strong, not hard-coded, rotatable
 
 - **Classification:** Kingdom K3 Security Features (weak key / password management) · STRIDE S, T · CWE-321, CWE-798, CWE-326, CWE-521 · OWASP A02:2021, A07:2021 · a *flaw* (key management) or *bug*
+- **Tier:** P1 — hard-coded signing secrets grep-able
 - **Course:**
   - Lab 8 Ch7:
     - The HS256 secret was the dictionary word **`pyramid`**: `john jwt.txt` cracked it in seconds, and the token was re-signed with `uid:105` → admin.
@@ -261,6 +264,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-04 — Session ID renewed on authentication and privilege change (no session fixation)
 
 - **Classification:** Kingdom K4 Time and State (re-using session IDs after authentication) · STRIDE S, E · CWE-384 · OWASP A07:2021 · a *bug* (custom login) or misconfiguration
+- **Tier:** P1 — session fixation; ASVS 7.2.4 L1
 - **Course:**
   - L03 s.14 K4: "Using the same session ID across authentication boundaries may allow an attacker to hijack authenticated sessions".
   - L04 P2 s.16–18:
@@ -315,6 +319,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-05 — Authentication/authorization state is server-controlled (not trusted from token claims or client storage)
 
 - **Classification:** Kingdom K7 Encapsulation (client-side security state, hidden fields) · STRIDE E, T · CWE-602, CWE-642, CWE-565, CWE-639 · OWASP A01:2021, A04:2021 · typically a *flaw*
+- **Tier:** P2 — needs state-source tracing
 - **Course:**
   - L09 s.30 notes:
     - The role is *not* put into the JWT but looked up from the DB with every request.
@@ -364,6 +369,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-06 — Logout and account events invalidate sessions/tokens server-side
 
 - **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-459 · OWASP A07:2021 · a *bug* or *flaw*
+- **Tier:** P1 — logout invalidation; ASVS 7.4.1 L1
 - **Course:**
   - L08 (v04/v05):
     - Spring Security `POST /logout` destroys the authenticated session and creates a new anonymous one with a new ID. The blueprint says "the session is destroyed when logging out".
@@ -412,6 +418,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-07 — Session cookie attributes: Secure, HttpOnly, SameSite, scope, no persistent expiry
 
 - **Classification:** Kingdom K* Environment (framework/server configuration) · STRIDE I, S · CWE-614, CWE-1004, CWE-1275, CWE-539 · OWASP A05:2021, A07:2021 · misconfiguration (*bug*)
+- **Tier:** P1 — cookie flags, quick config; 3.3.1 L1
 - **Course:**
   - L08 (v05):
     - Cookie anatomy: `Set-Cookie: session-id=…; expires=…; Domain=…; Path=…; Secure; HttpOnly; SameSite=Lax`.
@@ -491,6 +498,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-08 — Session IDs and tokens never in URLs, logs or Referer
 
 - **Classification:** Kingdom K* Environment / K5 Error Handling (information leakage) · STRIDE I · CWE-598, CWE-200, CWE-532 · OWASP A07:2021, A04:2021 · a *bug* or misconfiguration
+- **Tier:** P2 — tokens in URLs, medium impact
 - **Course:**
   - L04 P2 s.3: session IDs exposed, e.g. "in URL/logs".
   - L04 P2 s.17: fixation via `;jsessionid=` links works "even if the victim has cookies enabled" (no cookie is sent with the link, so the app assumes cookies are unsupported).
@@ -535,6 +543,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-09 — Idle and absolute timeouts; bounded persistent login
 
 - **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-539 · OWASP A07:2021 · a *flaw* or misconfiguration
+- **Tier:** P2 — timeouts; ASVS 7.3 L2
 - **Course:**
   - L04 P2 s.19: "reasonable inactivity timeouts (e.g., 10 minutes)".
   - L08 (v05):
@@ -592,6 +601,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-10 — Token claims validated: exp/nbf/iss/aud, token type, short lifetime
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-613, CWE-345, CWE-287, CWE-200 (claims disclosure) · OWASP A07:2021, API2:2023 · typically a *bug*
+- **Tier:** P1 — exp/aud checks disabled, grep-able
 - **Course:**
   - L09 s.22–24: payload `{"iss":"Marketplace","sub":"alice","exp":"1749281266"}`.
   - Validation checks the signature and that the token "has not yet expired"; `VALIDITY = 3600`.
@@ -642,6 +652,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-11 — Token transport and browser/client storage
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I, S · CWE-922, CWE-539, CWE-352 (cookie transport without CSRF defense) · OWASP A07:2021, A04:2021 · typically a *flaw* (design choice)
+- **Tier:** P2 — storage design trade-off; ASVS L2
 - **Course:**
   - L09 s.53–57, summary s.66 — transport:
     - "Use the Authorization header to send the authentication token to the REST API and don't use cookies for this".
@@ -694,6 +705,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-12 — Stateless API: header tokens only, no ambient session/basic fallback
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-352 (via ambient credentials), CWE-287 · OWASP A07:2021, API2:2023 · a *flaw* or misconfiguration
+- **Tier:** P2 — framework session-fallback knowledge needed
 - **Course:**
   - L09 s.7: REST is stateless; "every request carries all information".
   - L09 s.20–21:
@@ -751,6 +763,7 @@ removes the need to prevent XSS [L09 s.53–59].
 ### SESS-13 — Revocation, refresh tokens and rotation [added]
 
 - **Classification:** Kingdom K4 Time and State · STRIDE S · CWE-613, CWE-294 · OWASP A07:2021, API2:2023 · typically a *flaw*
+- **Tier:** P2 — revocation/rotation lifecycle design
 - **Course:**
   - L09 s.30 notes: self-contained tokens have a revocation problem (role changes; "the validity period could be chosen much longer than one hour"). The course solves it with a per-request DB lookup, and deleting a user revokes their tokens (Lab 9 filter).
   - L06 S06-10 "recover": can credentials or sessions be revoked or forced to rotate?

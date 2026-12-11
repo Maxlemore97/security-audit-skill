@@ -55,6 +55,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-01 — Fail-open behaviour in error and exception paths of security decisions
 
 - **Classification:** Kingdom K5 Error Handling (violates the Fail Securely principle) · STRIDE E, S, T · CWE-636, CWE-280, CWE-390 · OWASP A04:2021 / A07:2021 · a *bug*, or a *flaw* when the fallback is designed in.
+- **Tier:** P1 — fail-open in security decisions, A10 core
 - **Course:**
   - L06 S06-12 (verbatim example): `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`. Any error during login grants admin access. Fix: initialize to deny and grant only on explicit success.
   - S06-13: a spare firewall set to "let through everything".
@@ -112,6 +113,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-02 — Error details disclosed to clients (stack traces, exception messages, SQL, paths, versions)
 
 - **Classification:** Kingdom K5 Error Handling (leakage of internal information) · STRIDE I · CWE-209, CWE-497, CWE-211 · OWASP A05:2021 · typically a *bug*.
+- **Tier:** P1 — stack traces to clients, quick, common
 - **Course:**
   - L03/s15: error messages "contain detailed internal information (system state, failed database queries, …)" that help attackers with subsequent attacks.
   - L08 (Marketplace v02): first name > 50 chars → HTTP 500 showing `DataIntegrityViolationException … SQL [INSERT INTO Purchase (...) VALUES (...)]` plus a stack trace. "Such an exception should never be leaked to the browser". Fix: catch `DataAccessException` in the repository and return a generic "Something went wrong, please try again later."
@@ -156,6 +158,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-03 — Debug and development error settings active in production
 
 - **Classification:** Kingdom K5 Error Handling / K* Environment (framework misconfiguration) · STRIDE I (E where debug consoles allow code execution) · CWE-215, CWE-209, CWE-489, CWE-1188 · OWASP A05:2021 · typically a *bug* (configuration).
+- **Tier:** P1 — debug mode in production, frequently exploited
 - **Course:**
   - L08: the vulnerable configuration was `spring.web.error.whitelabel.enabled=false`, `include-exception=true`, `include-message=always`, `include-stacktrace=always`. Best practice: during development rename `error.html` to `_error.html` and add these four lines, and "**Don't forget to remove the four lines and to rename the error templates … in production!**" The course's own v03–v06 and v07/Lab 9 code still ships this dev state (code observation), so check the production profile.
   - L09 slide 11: "make sense during development, but should be removed in production".
@@ -200,6 +203,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-04 — Sensitive data in logs and debug output
 
 - **Classification:** Kingdom K5 Error Handling / K3 Security Features (privacy violation) · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2021 · typically a *bug*. It is a *flaw* if the logging design captures full requests.
+- **Tier:** P1 — secrets in logs (shared with DATA-11)
 - **Course:**
   - Lab 7: `SLDecrypt` prints the secret key and IV (`"Key: " + Helpers.asHex(...)`), which is information disclosure outside the lab.
   - L10 FunnyMoney requirement R10: "Sensitive data must not be logged on the device (credentials, payment data, account information, …)". Threat T10: requests logged to Logcat, so "logging this for diagnostics makes no sense, because developers would see sensitive data".
@@ -248,6 +252,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-05 — Unhandled exceptions on malformed input crash the service (DoS)
 
 - **Classification:** Kingdom K5 Error Handling (robustness) / K6 Code Quality (null dereference) · STRIDE D · CWE-248, CWE-755, CWE-476, CWE-20 · OWASP A04:2021 · typically a *bug*.
+- **Tier:** P2 — crash on malformed input, availability
 - **Course:**
   - Lab 2 attack 2: an empty request `"\n"` makes `readLine()` return `""`, `indexOf(' ')` returns `-1`, and `substring(0, -1)` throws `StringIndexOutOfBoundsException`. `processRequest` catches only `IOException`, so the single-threaded server dies.
   - Fix: validate the input shape first with a whitelist regex (`^(GET|PUT|SYSTEM) [\x21-\x7E][\x20-\x7E]*$`) and respond `NOK`. "Just catch the exception" is rejected in favour of validating first.
@@ -299,6 +304,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-06 — Central error handling and correct HTTP status semantics without detail leakage
 
 - **Classification:** Kingdom K5 Error Handling · STRIDE I, D · CWE-755, CWE-209, CWE-544 · OWASP A05:2021 · a *flaw* if there is no central handling, a *bug* for wrong mappings.
+- **Tier:** P2 — central handler and status mapping, ASVS L2
 - **Course:**
   - L08: `templates/error.html` (and `error/404.html`, `error/500.html`) renders for all errors: `<h1>Error</h1><p>Something went wrong, please try again later.</p>`. A second line of defence.
   - L09 slide 31: **401** = protected resource without a valid token; **403** = authenticated but wrong role; **400** = bad data (wrong credentials, failed validation); **500** = everything else (generic). The default "any exception → 403 without body" is "not a security problem" but unclean.
@@ -341,6 +347,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-07 — Empty catch blocks and silently swallowed errors
 
 - **Classification:** Kingdom K5 Error Handling (empty catch block) · STRIDE D, T (inconsistent state), E (if the security step is silently skipped) · CWE-1069, CWE-390 · OWASP A09:2021 · typically a *bug*.
+- **Tier:** P2 — swallowed errors need impact tracing
 - **Course:**
   - L03/s15: "Ignoring exceptions may result in unexpected program behavior (similar to ignoring return values → program may crash / availability problems)".
   - L08 v06 `URLConverter`: `try { return URLDecoder.decode(data, "UTF-8"); } catch (UnsupportedEncodingException e) {}` → returns `""`.
@@ -380,6 +387,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-08 — Overly broad catch hides distinct failures
 
 - **Classification:** Kingdom K5 Error Handling (overly broad catch) · STRIDE D, E (when a security exception is "handled" like a benign one) · CWE-396, CWE-397 · OWASP A04:2021 · typically a *bug*.
+- **Tier:** P2 — broad catch hiding security exceptions
 - **Course:**
   - L03/s15 notes: catching the base class (Java `Exception`) means that when the try block is later extended, newly thrown exceptions "are already «handled» by the existing catch block" and "might not get the attention they should get". They may need very different treatment.
   - S06-12: the fail-open example uses `catch (Exception ex)`.
@@ -410,6 +418,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-09 — Unchecked return values and unhandled null results (non-C code)
 
 - **Classification:** Kingdom K2 API Abuse (unchecked return values, L03/s10) / K6 Code Quality (null dereference, L03/s17) · STRIDE D, T, E · CWE-252, CWE-253, CWE-476, CWE-690 · OWASP A04:2021 · typically a *bug*.
+- **Tier:** P2 — unchecked returns in managed code
 - **Course:**
   - L03/s10: "Ignoring the return value of a function means that unexpected situations will be overlooked during runtime". The typical root cause of a null dereference → crash (L03/s17 notes).
   - Lab 7 (reviewer note): `FileHeader.decode` ignores `read()` returning `-1` (→ `new byte[-1]`) and ignores partial reads.
@@ -453,6 +462,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-10 — Error responses act as oracles (distinguishable failures)
 
 - **Classification:** Kingdom K5 Error Handling (leakage via error behaviour) · STRIDE I · CWE-204, CWE-203, CWE-209 · OWASP A04:2021 / A07:2021 · typically a *bug*.
+- **Tier:** P2 — error oracles need response comparison
 - **Course:**
   - Lab 3.3 (blind SQLi): the API returns `Invalid user or password` when a row was found and `Error during login` when none was found. The UI showed the same text for both, but the **API response differed**, which gave a boolean oracle. Fix: generic, identical error responses.
   - L04 P2 s.8 / Lab 4.2: generic login failure "login not successful, please try again" with no differences in content, status, length or timing.
@@ -495,6 +505,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-11 — Security event logging for accountability and non-repudiation
 
 - **Classification:** Kingdom K5 Error Handling (logging) / K3 Security Features · STRIDE R · CWE-778, CWE-223, CWE-779 · OWASP A09:2021 · typically a *flaw* (missing requirement or control).
+- **Tier:** P2 — security event logging, ASVS L2
 - **Course:**
   - L10 STRIDE R (slides 31–33): repudiation "exists if an attacker can deny having performed an action because there's no evidence to link the action to the attacker". Example: an e-banking admin raises his own balance and deletes the log traces.
   - Entity-level repudiation means "fundamental logging problems (no logging at all, no timestamps, shared accounts)".
@@ -548,6 +559,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-12 — Log integrity: forged entries, log-viewer and lookup injection (write-site injection → INJ-15)
 
 - **Classification:** Kingdom K1 Input Validation and Representation (7PK "Log Forging" [added]) · STRIDE R, T (forged entries), I/E (log viewers, lookups) · CWE-117, CWE-93, CWE-74 · OWASP A09:2021 · typically a *bug*.
+- **Tier:** P2 — log injection, ASVS L2
 - **Course:**
   - L10: repudiation through a process means "flaws in the process that allow log manipulation (input validation allows writing arbitrary files, including logs)".
   - Lab 8 Ch4 and L04 App s.49–57: the same CR/LF mechanism in HTTP headers. Fix: "make sure that the attacker cannot insert CR and LF characters".
@@ -586,6 +598,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-13 — Log integrity, protection, separation and capacity
 
 - **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE R, T, I, D (for the log data store, R*) · CWE-779, CWE-532, CWE-732, CWE-400 · OWASP A09:2021 · typically a *flaw* (design/deployment).
+- **Tier:** P2 — log protection, mostly configuration, ASVS L2
 - **Course:**
   - L10 STRIDE-per-element (slide 33): "If the data store contains logging or audit data, repudiation is a potential threat because by manipulating the data, the attacker could cover his tracks". D on data stores: "exhausting a log file by triggering many entries".
   - L10 Library T11: "local logs **and** DB query logs on a separate host", so the attacker must compromise two systems (not a vulnerability).
@@ -627,6 +640,7 @@ review" scores 8 and "not logged" scores 9.
 ### ERR-14 — Monitoring, alerting and attack detection/response
 
 - **Classification:** Kingdom K5 Error Handling / K* Environment (security operations) · STRIDE R (detection), plus all categories indirectly · CWE-778, CWE-223 · OWASP A09:2021 · a *flaw* (missing detect/respond controls).
+- **Tier:** P2 — alerting is the A09:2025 focus; often not_verified
 - **Course:**
   - L11 OWASP RR "Intrusion detection" factor (slide 23): active detection in the application (1), logged and reviewed (3), logged without review (8), not logged (9).
   - Slide 36: "automatically e-mailing the head of HR whenever a salary is modified" drops intrusion detection 9 → 1 and likelihood 5.14 → 2.57.

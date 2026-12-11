@@ -34,6 +34,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-01 — Hard-coded credentials, API keys and tokens in source and configuration
 
 - **Classification:** Kingdom K3 Security Features (password management) · STRIDE I, S · CWE-798, CWE-259, CWE-260 · OWASP A07:2021 / A05:2021 · typically a *bug*.
+- **Tier:** P1 — hard-coded credentials: quick, frequently exploited
 - **Course:**
   - Find-the-error exercise 2 keeps `private String correctPassword = "zhaw";` *"stored in plaintext within the code"*. It is acknowledged as an issue but set aside for that exercise [L03 s.21].
   - Fortify flagged "Password Management: Password in Configuration File" (`application.properties:6`, `:17`). Course triage: the DB password is a **false positive** ("cannot be avoided as the application must know this password") [L04 P3 s.39, s.43].
@@ -81,6 +82,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-02 — Private keys, keystores and token-signing secrets in code or repository
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, T, I · CWE-321, CWE-798, CWE-522 · OWASP A02:2021 · *bug*, or a *flaw* when key rotation is impossible by design.
+- **Tier:** P1 — committed private keys, quick scan
 - **Course:**
   - The JWT HMAC key is a constant: `new SecretKeySpec("marketplace_12345678901234567890".getBytes(), "HmacSHA256")`. *"Obviously very insecure"*; the alternative is the *"file system (with minimal file access permissions) or ... HSM"* [L09 s.24 notes]. HMAC tokens are unforgeable only *"assuming the HMAC key remains secret"* [L09 s.22–24].
   - Fortify "Key Management: Hardcoded Encryption Key" for `marketplace.p12` in the jar plus `server.ssl.key-store-password=marketplace` was rated **borderline** (self-contained jar by design) [L04 P3 s.39; L08; L09 s.11].
@@ -121,6 +123,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-03 — Secret provisioning: no defaults, fallbacks, weak placeholders or loose key-file permissions
 
 - **Classification:** Kingdom K3 · STRIDE S, I · CWE-1188, CWE-1392 (default credentials), CWE-276, CWE-521 · OWASP A05:2021 / A07:2021 · typically a *flaw* (insecure default).
+- **Tier:** P1 — default or fallback secrets, very common
 - **Course:**
   - Secure by Default: *"No default passwords"*; force a change at initial configuration [L06 S06-20].
   - Tomcat `tomcat-users.xml` `<user username="admin" password="password" .../>` [L04 App s.14].
@@ -147,6 +150,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-04 — Committed .env, CI/CD, container and infrastructure files containing secrets
 
 - **Classification:** Kingdom K3 / K* Environment · STRIDE I · CWE-798, CWE-538, CWE-312 · OWASP A05:2021 · *bug* (configuration).
+- **Tier:** P1 — committed .env/CI secrets, quick scan
 - **Course:** "Compromising the code repository" is an attack point on card data [L10]. The obscurity rule says only keys may be secret, and they must not be in shipped artifacts [L06 S06-27/28]. Lab 8 Ch2 recommends secret injection instead of files in the app directory. The concrete file types below are `[added]`.
 - **Applies when:** the repo contains env files, CI pipelines, Dockerfiles, compose files, Kubernetes, Helm or Terraform.
 - **Look for:**
@@ -168,6 +172,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-05 — Secrets or real personal data in VCS history, dumps and test fixtures
 
 - **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-540, CWE-359, CWE-312 · OWASP A02:2021 / A05:2021 · *bug*.
+- **Tier:** P1 — history and fixtures via secret scanner
 - **Course:** "Backup media" and "compromising the code repository" are listed attack points on stored card data [L10]. Lab 8 Ch3: a downloadable SQLite `database.db` led to an offline hash crack. History scanning is `[added]` practice.
 - **Applies when:** a `.git` directory (or other VCS metadata) exists, or the repo contains data files.
 - **Look for:**
@@ -189,6 +194,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-06 — Excessive data exposure in API and view responses (entities instead of DTOs)
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-213, CWE-200, CWE-359 · OWASP API3:2023 (BOPLA, formerly API3:2019 Excessive Data Exposure), A01:2021 · *bug*, or a *flaw* when entities are the API contract.
+- **Tier:** P1 — entity-instead-of-DTO, ASVS L1, API3
 - **Course:**
   - *"To omit attributes of the entity, they can be annotated with @JsonIgnore"*. The owner `username` is hidden from the public product search [L09 s.12].
   - The course uses purpose-specific DTOs: `Checkout`, `Credentials`, `JWTRole`, Lab 9 `AdminProduct` (owner shown only to product managers).
@@ -236,6 +242,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-07 — Sensitive values in rendered HTML, hidden fields and HTML or JS comments
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-615, CWE-200, CWE-549 · OWASP A01:2021 / A05:2021 · *bug*.
+- **Tier:** P2 — hidden fields and comments, moderate impact
 - **Course:**
   - A change-password form with the **old password pre-filled** indicates plaintext storage, and *"the password should NEVER flow from server to client"* [L04 App s.8].
   - Hidden fields *"can easily be read and manipulated"* [L03 s.18].
@@ -261,6 +268,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-08 — Data minimization: don't store, display or forward what you don't need
 
 - **Classification:** Kingdom K3 / design · STRIDE I · CWE-359, CWE-312, CWE-212 · OWASP A04:2021 / A02:2021 · typically a *flaw*.
+- **Tier:** P2 — minimisation needs data-flow tracing
 - **Course:**
   - Risk Avoidance: *"E-shop: don't store credit cards at all (users re-enter them each time, so less usable)"* [L11 slide 34].
   - Marketplace's open issue: *"The credit cards are stored in the database in plaintext"* [L08 Summary 2]. Full numbers are also shown to MARKETING and SALES in `admin.html` [L08 extract].
@@ -292,6 +300,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-09 — Sensitive data in client-side storage
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-922, CWE-539, CWE-312 · OWASP A04:2021 / A07:2021 · *bug* or *flaw*.
+- **Tier:** P2 — browser storage L2 (logout clearing L1)
 - **Course:**
   - *"To store authentication tokens, session storage should be used for security reasons"*. Web storage is readable by XSS. *"Overall, storing the authentication token in session storage is the best option"*, so XSS must be prevented [L09 s.56–59].
   - Session storage also defeats link-triggered XSS opened in a new tab [L09 s.64 notes].
@@ -321,6 +330,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-10 — Secrets and sensitive data in URLs
 
 - **Classification:** Kingdom K7 / K3 · STRIDE I · CWE-598, CWE-532 · OWASP A04:2021 / A07:2021 · *bug*.
+- **Tier:** P1 — secrets in URLs, ASVS L1
 - **Course:**
   - *"GET should never be used for login requests as this includes the credentials in URL parameters — shoulder surfing, servers often log requested URLs, send URL to others"* [L08 v04].
   - Session IDs exposed *"in URL/logs"* [L04 P2 s.3].
@@ -351,6 +361,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-11 — Secrets and sensitive data in logs and diagnostic output
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-532, CWE-312, CWE-215 · OWASP A09:2021 · *bug*.
+- **Tier:** P1 — secrets in logs, by tier definition
 - **Course:** session IDs in URLs end up in logs [L04 P2 s.3]; *"servers often log requested URLs"* [L08 v04]; detect online guessing by logging failed logins [L06 S06-10] (log events, not passwords). Lab 7's SLDecrypt prints the secret key and IV, which is demo code and a finding in production [L07 extract `[added]`]. Most concrete patterns below are `[added]`.
 - **Applies when:** always (any logging).
 - **Look for:**
@@ -379,6 +390,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-12 — Leftover backup, swap, dump and debug files in the repository and shipped artifacts
 
 - **Classification:** Kingdom K6 Code Quality (*"forgetting to remove old code"*) / K7 / K* Environment · STRIDE I · CWE-530, CWE-538, CWE-540 · OWASP A05:2021 · *bug* (repository and build hygiene).
+- **Tier:** P1 — leftover dumps and .git, ASVS L1
 - **Course:**
   - Lab 5.6 Historia Animalum: the "Made with vim" footer led to vim backup files exposing the PHP source (found with `gobuster --discover-backup`). Combined with a deprecated `parse_str` and a typo, that meant full compromise.
   - Lab 8 Ch3: `database.db` and PHP sources were downloadable, which led to offline hash cracking.
@@ -408,6 +420,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-13 — Internal implementation details exposed to clients enabling chained attacks
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I · CWE-200, CWE-497, CWE-209 (only the non-error part) · OWASP A05:2021 / A01:2021 · *bug*.
+- **Tier:** P2 — chaining details, lower direct impact
 - **Course:**
   - Lab 1.1 Simple Encoder: a cookie with a *"very non-typical name"* carried a Base64-encoded file path. Its disclosure plus path traversal gave the flag. *"One exposes sensitive internal information to the browser and the other allows a path traversal attack"*.
   - Lab 5.3: the REST API *"discloses info about an API method"* (retailer discount), which customers then abused.
@@ -430,6 +443,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-14 — Secrets in client-side code, mobile apps and source maps
 
 - **Classification:** Kingdom K3 / Avoid Security by Obscurity · STRIDE I, S · CWE-798, CWE-540, CWE-656 · OWASP A05:2021 / A07:2021 · *bug*, or a *flaw* if the design needs a secret on the client.
+- **Tier:** P1 — secrets in bundles and source maps
 - **Course:** *"Hiding a secret such as a cryptographic key in a code binary is virtually impossible (e.g., search for randomness)"*. Obfuscation only raises the effort. *"virtually any security mechanism integrated in software components that are installed on the device of users ... can be defeated"*. Test: *"If I were publishing the entire design and source code of my software, would it still be secure?"* [L06 S06-27/28].
 - **Applies when:** the project has a browser frontend, mobile app, desktop client, or ships JS bundles.
 - **Look for:**
@@ -449,6 +463,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-15 — Diagnostic, configuration and dump endpoints disclosing secrets
 
 - **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-215, CWE-497, CWE-200 · OWASP A05:2021 · *bug* (configuration).
+- **Tier:** P1 — actuator/env endpoints, frequently exploited
 - **Course:** Lab 3.5: the internal `/debug` endpoint (`127.0.0.1:8888`), reached via XXE-SSRF, leaked the **MySQL password and JWT signing key**. Lesson: *"don't expose secrets via internal endpoints"*. Lab 8 Ch2: the secret was read from the app config after RCE, so keep secrets out of the app directory. Mostly `[added]` concrete endpoints.
 - **Applies when:** the app has diagnostic, health, config, metrics or debug features, or framework consoles.
 - **Scope split:** this check judges the **content**, i.e. whether secrets or PII are put into diagnostic output. Missing authorization on such interfaces of the public listener is AUTHZ-14. Internal-only or loopback endpoints trusting network position (SSRF amplifiers, Lab 3.5) are FILE-10. Report once under the root cause:
@@ -476,6 +491,7 @@ Triage with judgment. The course rated a DB password in `application.properties`
 ### DATA-16 — Caching and cross-user reuse of sensitive responses [added]
 
 - **Classification:** Kingdom K* Environment / K7 Encapsulation ("data leaking between users") · STRIDE I · CWE-524, CWE-525, CWE-200 · OWASP A04:2021 / A05:2021 · *bug*.
+- **Tier:** P2 — caching needs header and proxy knowledge
 - **Course:** cache headers are **not covered** by the course (L09 explicitly omits Cache-Control). This check extends the encapsulation goal *"one user ... cannot access the data of another"* [L03 s.18] to caches.
 - **Applies when:** authenticated or sensitive responses exist, or the app uses HTTP caching, CDN or reverse-proxy caching, app-level caches, service workers or static generation.
 - **Look for:**

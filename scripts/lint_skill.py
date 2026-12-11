@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib_audit import SKILL_DIR, parse_frontmatter  # noqa: E402
 
-REQUIRED_BULLETS = ["Classification", "Look for", "Pass criteria", "Verify before reporting", "Secure pattern", "Fix constraints"]
+REQUIRED_BULLETS = ["Classification", "Tier", "Look for", "Pass criteria", "Verify before reporting", "Secure pattern", "Fix constraints"]
 REQUIRED_SECTIONS = ["## Mindset", "## Hunting method", "## Checks"]
 CHECK_RE = re.compile(r"^###\s+([A-Z][A-Z0-9]{1,7})-(\d{2,3})\s+[—–-]+\s+(.+?)\s*$", re.M)
 
@@ -53,6 +53,9 @@ def lint_checklists(dirs):
                 end = checks[i + 1].start() if i + 1 < len(checks) else len(body)
                 block = body[m.end():end]
                 missing = [b for b in REQUIRED_BULLETS if ("**%s" % b) not in block]
+                if not re.search(r"(?m)^-\s+\*\*Tier:\*\*\s*P[123]\b", block):
+                    # without a tier the check silently drops out of depth=basis/standard filters
+                    errors.append("%s: %s-%s has no valid '- **Tier:** P1|P2|P3' line" % (p.name, prefix, m.group(2)))
                 if missing:
                     warnings.append("%s: %s-%s lacks bullets: %s" % (p.name, prefix, m.group(2), ", ".join(missing)))
             if len(set(nums)) != len(nums):

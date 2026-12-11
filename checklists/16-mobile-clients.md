@@ -59,6 +59,7 @@ and never compensate a technical finding.
 ### MOB-01 — Credentials, tokens and keys in insecure local storage
 
 - **Classification:** K3 Security Features · STRIDE I, S · CWE-312, CWE-922, CWE-256 · OWASP M9:2024 Insecure Data Storage; MASVS-STORAGE-1 · *bug*; *flaw* if the design stores credentials without any secure-unlock concept (FunnyMoney R3/R4)
+- **Tier:** P1 — plaintext tokens in prefs, very common
 - **Course:** FunnyMoney T1 (spoof the customer with a borrowed/stolen, unlocked phone while credentials sit in SharedPreferences), T8 (read credentials from SharedPreferences via a root exploit — not obvious, Android docs suggest the file is app-private), T9 (adb on a stolen phone), Notes: also via backups (Google Drive/PC, phished account). R3: "Store customer ID and password on the device only in encrypted form and use a secure unlocking mechanism before allowing the banking app access to them" (control: encrypt in SharedPreferences, key in the Android Keystore, require biometric authentication before the key can be used) — works "because Keystore plus biometrics is enforced by secure hardware, even against root". R4 alternative: don't store credentials at all. L09: store tokens in the least-persistent storage that works.
 - **Applies when:** the app stores credentials, session/refresh tokens, PINs, keys or other secrets locally.
 - **Look for:**
@@ -80,6 +81,7 @@ and never compensate a technical finding.
 ### MOB-02 — Sensitive data on external or shared storage
 
 - **Classification:** K3 Security Features · STRIDE I, T, D · CWE-922, CWE-276, CWE-552 · OWASP M9:2024; MASVS-STORAGE-1 · typically a *bug*
+- **Tier:** P2 — scoped storage reduces reach; still data exposure
 - **Course:** FunnyMoney T21: "Read the customer-specific key from the external storage. By tricking the user into installing an app from the attacker which reads this data (can be done by every app that gets the corresponding permission)" — on Android 11+ `READ_EXTERNAL_STORAGE` gives only a subset, but `MANAGE_EXTERNAL_STORAGE` again gives full access; T22 (stolen phone/SD card); T18 (malicious app deletes/modifies the key → customer locked out). R14: "The customer-specific key must be stored in secure storage" (control: Android Keystore); R15 re-initialization at any time. Notes: a "truly obvious" threat.
 - **Applies when:** the app writes files.
 - **Look for:**
@@ -97,6 +99,7 @@ and never compensate a technical finding.
 ### MOB-03 — Hard-coded secrets and privileged keys in the app package
 
 - **Classification:** K3 Security Features · STRIDE I, S, E · CWE-798, CWE-321, CWE-656 · OWASP M1:2024 Improper Credential Usage; MASVS-CRYPTO-2 · *flaw* (the design relies on a client-held secret)
+- **Tier:** P1 — embedded secrets trivially extracted from package
 - **Course:** FunnyMoney T5: "Read the key to encrypt the logged data from the app code. By decompiling it and getting it from the source code" → R6 obfuscation only increases the reverse-engineering effort. S06-27: "Hiding a secret such as a cryptographic key in a code binary is virtually impossible (e.g., search for randomness)"; publication test. App s.31: attackers reverse-engineer the client to learn the API.
 - **Applies when:** always for mobile apps.
 - **Look for:**
@@ -116,6 +119,7 @@ and never compensate a technical finding.
 ### MOB-04 — Sensitive data in device logs and debug output
 
 - **Classification:** K3 Security Features (sensitive data in logs) · STRIDE I · CWE-532 · OWASP M9:2024; MASVS-STORAGE-2 · typically a *bug*
+- **Tier:** P2 — logcat access limited; needs device access
 - **Course:** FunnyMoney T10: "Read the stored requests in Logcat. By borrowing / stealing the smartphone of a customer and using adb", T11 (via root exploit); DFD data store "Logcat" with flow "Read / Write Encrypted Requests" (encrypted with the hard-coded key of T5). R10: "Sensitive data must not be logged on the device (credentials, payment data, account information,...)"; Notes: logging this for diagnostics "makes no sense, because developers would see sensitive data".
 - **Applies when:** always for mobile apps.
 - **Look for:**
@@ -136,6 +140,7 @@ and never compensate a technical finding.
 ### MOB-05 — Exported Android components, intents and content providers
 
 - **Classification:** K7 Encapsulation · STRIDE S, T, I, E · CWE-926, CWE-927, CWE-925 · OWASP M8:2024 Security Misconfiguration; MASVS-PLATFORM-1 · *bug* (or *flaw* if the IPC design exposes sensitive actions)
+- **Tier:** P1 — exported components, manifest-grep, frequently exploited
 - **Course:** FunnyMoney DFD: a trust boundary encloses each app with its own files only — other apps are outside and untrusted; threat agents deliver "an app from the attacker" (T14, T15, T18, T21); R7: validate all received data incl. inter-app communication. S06-29: don't trust input. Android component specifics are `[added]`.
 - **Applies when:** Android code (native, Flutter, React Native, MAUI, Capacitor/Cordova Android projects).
 - **Look for:**
@@ -155,6 +160,7 @@ and never compensate a technical finding.
 ### MOB-06 — Custom URL schemes, deep links and app links
 
 - **Classification:** K7 Encapsulation · STRIDE I, S, T · CWE-939, CWE-940, CWE-294 · OWASP M3/M8:2024; MASVS-PLATFORM-1 · *flaw* when sensitive data or confirmations travel through interceptable schemes
+- **Tier:** P2 — needs flow analysis of link handlers
 - **Course:** FunnyMoney T14: "Read exchanged data to get the customer-specific key. By tricking the user into installing an app from the attacker which can intercept the communication (by registering for the same URL-scheme) and brute-forcing the key" → R12 (random strong 128-bit key; messages encrypted and integrity-protected, AES-GCM). T15: "Read response from the authorization app ... (by registering for the same URL-scheme)", usable "as a valid response of the customer as it is not bound to the login/payment confirmation request" → R13 (per-message 128-bit random value, echoed in the response). Notes: developers may assume inter-app communication cannot be intercepted. L09: route parameters (deep links) turn otherwise unexploitable client XSS into one-click attacks.
 - **Applies when:** the app registers URL schemes, App Links/Universal Links or handles deep links.
 - **Look for:**
@@ -173,6 +179,7 @@ and never compensate a technical finding.
 ### MOB-07 — WebView configuration and JavaScript bridges
 
 - **Classification:** K1 Input Validation and Representation / K7 Encapsulation · STRIDE T, I, E · CWE-749, CWE-79, CWE-940, CWE-295 · OWASP M4/M8:2024; MASVS-PLATFORM-2 · *bug* (or *flaw* for hybrid apps exposing powerful bridges by design)
+- **Tier:** P1 — JS bridge plus remote content ≈ code execution
 - **Course:** XSS executes script in the app context and steals tokens (L04 P2, L09: client code must neutralize script in API data); S06-29: content and services loaded into a WebView are untrusted; S06-25: never let users (or code) click through certificate warnings — `onReceivedSslError → proceed()` is the code equivalent. WebView specifics are `[added]`.
 - **Applies when:** the app uses WebViews or is a hybrid app (Cordova/Capacitor/Ionic, React Native WebView, Flutter WebView).
 - **Look for:**
@@ -192,6 +199,7 @@ and never compensate a technical finding.
 ### MOB-08 — Transport security: cleartext, certificate validation and pinning
 
 - **Classification:** K3 Security Features · STRIDE I, T, S · CWE-295, CWE-319, CWE-297 · OWASP M5:2024 Insecure Communication; MASVS-NETWORK-1/2 · *bug*; *flaw* when a high-value app has no pinning despite the requirement
+- **Tier:** P1 — trust-all TLS is common and critical
 - **Course:** FunnyMoney T12 (MITM with a fake certificate, "assuming the customer accepts the certificate warning"), T13 (modify/inject payments); Notes: STRIDE I on the HTTPS flow reveals fake certificates or a compromised CA — "disallow accepting invalid certificates and add certificate pinning"; R11 "Enforce that the app strictly verifies the authenticity of the banking server without giving the user the option to circumvent this" (control: no option to accept non-trusted certificates **and** certificate pinning). S06-25: ~50% of users click through certificate warnings. L07: JSSE raw sockets don't check the hostname; trust-all managers.
 - **Applies when:** the app communicates over the network.
 - **Look for:**
@@ -213,6 +221,7 @@ and never compensate a technical finding.
 ### MOB-09 — Backups, screenshots, clipboard, keyboard cache and notifications
 
 - **Classification:** K3 Security Features · STRIDE I · CWE-200, CWE-312, CWE-359 · OWASP M9:2024; MASVS-STORAGE-2, MASVS-PLATFORM-3 · typically a *bug*
+- **Tier:** P2 — leakage channels; needs device-level threat context
 - **Course:** FunnyMoney Notes: further information-disclosure threats on SharedPreferences — "getting at the customer's backup on Google Drive or a PC, e.g. via phishing for the Google credentials"; T1/R1/R2 (borrowed phone, screen lock). Platform specifics are `[added]`.
 - **Applies when:** the app handles credentials, account data or other sensitive information.
 - **Look for:**
@@ -232,6 +241,7 @@ and never compensate a technical finding.
 ### MOB-10 — Release build configuration: debuggable flags, test hooks and hardening
 
 - **Classification:** K* Environment (debug mode in production builds) · STRIDE T, E, I · CWE-489, CWE-215, CWE-912 · OWASP M7:2024 Insufficient Binary Protections, M8:2024; MASVS-RESILIENCE · *bug* (*Critical* if a backdoor exists)
+- **Tier:** P1 — debuggable or backdoored release build
 - **Course:** FunnyMoney R6: obfuscate both apps "to increase the complexity of reverse engineering" — an additional measure; S06-27: obscurity is acceptable only on top of real security. T3/T7: replacing the app or modifying its files on a stolen phone (a debuggable build makes runtime manipulation trivial `[derived]`). L08/L09: dev settings must not reach production.
 - **Applies when:** always for mobile apps.
 - **Look for:**
@@ -250,6 +260,7 @@ and never compensate a technical finding.
 ### MOB-11 — Client-side-only security controls; the backend must not trust the app
 
 - **Classification:** K7 Encapsulation (security decisions on the client) · STRIDE T, E, S · CWE-602, CWE-656, CWE-807 · OWASP M8/M3:2024; MASVS-RESILIENCE (note) · *flaw*
+- **Tier:** P2 — critical design flaw; needs backend correlation
 - **Course:** S06-27/28: root/jailbreak detection fails ("decompile, remove the check, recompile"); "virtually any security mechanism integrated in software components that are installed on the device of users ... can be defeated". FunnyMoney R9 is only a **warning** not to use rooted phones. L04 P1 s.8: mobile apps using REST APIs — any user-chosen request data can be used for attacks; App s.31: "Don't assume the attacker won't find out how the API works" (reverse-engineering the client, traffic analysis). L09: never trust the client; role stored client-side is for UI only. L03/s18 (K7): security state only on the server. Lab 5.3: a privileged API method callable by normal customers.
 - **Applies when:** always for mobile apps (with or without the backend in the repo).
 - **Look for:**
@@ -270,6 +281,7 @@ and never compensate a technical finding.
 ### MOB-12 — Device-loss resistance: local authentication, re-authentication and revocation
 
 - **Classification:** K3 Security Features · STRIDE S, E · CWE-287, CWE-306, CWE-613 · OWASP M3:2024 Insecure Authentication/Authorization; MASVS-AUTH-2/3 · *flaw*
+- **Tier:** P2 — device-loss threat; Keystore/biometric knowledge needed
 - **Course:** FunnyMoney security goal 3: "lost or stolen devices: an attacker with the device should not be able to abuse this to easily get access to the bank account". T1: spoof the customer with a borrowed/stolen phone (credentials stored, phone unlocked) → R1/R2 warnings, R3 (Keystore + biometric unlock) or R4 (enter credentials each time); debate: password every time (weak or written-down passwords) vs biometrics (stronger passwords, weaker biometrics) — "the trend of the industry is going towards using biometric authentication also in banking apps". T3/T7: replace the app or modify its files on the stolen phone. Payments are confirmed in a separate authorization app (second factor).
 - **Applies when:** the app keeps users logged in or authorizes sensitive actions.
 - **Look for:**
@@ -289,6 +301,7 @@ and never compensate a technical finding.
 ### MOB-13 — Validation of data from device sources, other apps and the backend
 
 - **Classification:** K1 Input Validation and Representation · STRIDE T, E, D · CWE-20, CWE-79, CWE-89, CWE-502 · OWASP M4:2024 Insufficient Input/Output Validation; MASVS-CODE-4 · *bug* (*flaw* if no validation concept exists)
+- **Tier:** P2 — input paths across platform sources
 - **Course:** FunnyMoney R7: "All data the apps are receiving must first be validated (length and allowed characters) for correctness before processing it further (payment slip data, data entered by the customer, inter-app communication, data from banking server, SharedPreferences data, optical code,...)"; T4: "sending a specifically crafted payment slip to the customer that triggers a vulnerability" (runtime manipulation); T17: crafted initialization letter. S06-29/30: allow-lists, reject. L09: client code must make sure script received from the API is not executed ("the REST API usually does not sanitize data returned to the client").
 - **Applies when:** the app parses or renders data from camera/QR/OCR, NFC, files, other apps, clipboard, push messages, the backend or local storage.
 - **Look for:**
@@ -310,6 +323,7 @@ and never compensate a technical finding.
 ### MOB-14 — App-based second factor, transaction confirmation and device binding
 
 - **Classification:** K3 Security Features · STRIDE S, T, R · CWE-294, CWE-308, CWE-345, CWE-330 · OWASP M3:2024; MASVS-AUTH-1/2 · *flaw*
+- **Tier:** P2 — protocol design review for high-value apps
 - **Course:** FunnyMoney architecture: Banking App + Authorization App, initialized with an optical code from an initialization letter; the customer taps CONFIRM for logins and payments. T14 → R12: "The customer-specific key must be random and strong, and messages between the authorization app and banking server must be encrypted and integrity-protected using a strong cipher" (control: random 128-bit key, AES-GCM). T15 → R13: "Confirmation messages must only be valid for the current login or payment confirmation process, i.e., they must not be reusable" (128-bit random value per message, echoed in the response). T16: spoofed store distributing a modified authorization app → R5 warnings, R6 obfuscation. T21 → R14: key in the Android Keystore. T18 → R15: re-initialization at any time. T23 → R16: initialization letter by registered mail. T2: "assuming the customer does not carefully verify the payment in the authorization app" → the confirmation screen must show what is confirmed `[derived]`.
 - **Applies when:** the app implements a second factor, push approval, OTP generation, transaction signing or device enrolment.
 - **Look for:**

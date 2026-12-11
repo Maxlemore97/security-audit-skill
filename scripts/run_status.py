@@ -9,6 +9,10 @@
   python3 run_status.py cleanup <run_dir>           delete RUN/tmp and the source snapshot (end of the run)
 
 init options: --snapshot head|worktree|none (default head)
+              --depth basis|standard|gruendlich (default standard; aliases quick, deep)
+              --paths <glob>[,<glob>]   limit the audit to these paths
+              --since last|<YYYY-MM-DD>|<commit>   incremental: only files changed since then
+              --max-age <months>        with --since: re-audit files not checked for longer (default 12)
 
 Stdlib only.
 """
@@ -22,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib_audit import SKILL_DIR, as_list, load_catalog, load_json  # noqa: E402
+from lib_audit import SKILL_DIR, as_list, checks_in_depth, load_catalog, load_json, norm_depth  # noqa: E402
 
 
 def runs_root(target):
@@ -72,7 +76,7 @@ def make_snapshot(target, run, mode):
     return str(dest), commit, note
 
 
-def cmd_init(target, resume=False, snapshot=None):
+def cmd_init(target, resume=False, snapshot=None, options=None):
     root = runs_root(target)
     root.mkdir(parents=True, exist_ok=True)
     today = dt.date.today().isoformat()
@@ -99,6 +103,11 @@ def cmd_init(target, resume=False, snapshot=None):
         run_meta.update({"src": src, "commit": commit, "snapshot": snapshot, "snapshot_note": note,
                          "dirty": bool(dirty.strip()) if code == 0 else None, "started": dt.datetime.now().isoformat(timespec="seconds")})
         (run / "run.json").write_text(json.dumps(run_meta, indent=2), encoding="utf-8")
+    for key, val in (options or {}).items():
+        if val is not None:
+            run_meta[key] = val
+    run_meta["depth"] = norm_depth(run_meta.get("depth"))
+    (run / "run.json").write_text(json.dumps(run_meta, indent=2), encoding="utf-8")
     (run / "tmp").mkdir(exist_ok=True)
     gi = Path(target).resolve() / ".gitignore"
     ignored = gi.exists() and any(l.strip().rstrip("/") in ("security-audit", "/security-audit") for l in gi.read_text(errors="ignore").splitlines())
@@ -109,6 +118,9 @@ def cmd_init(target, resume=False, snapshot=None):
         "COMMIT": run_meta.get("commit"),
         "snapshot": run_meta.get("snapshot_note"),
         "dirty": run_meta.get("dirty"),
+        "depth": run_meta.get("depth"),
+        "paths": run_meta.get("paths"),
+        "since": run_meta.get("since"),
         "SKILL": str(SKILL_DIR),
         "previous_run": str(previous[-1]) if previous else None,
         "project_config": str(cfg) if cfg.exists() else None,
@@ -129,7 +141,12 @@ def _valid(path):
         return "INVALID JSON: %s" % str(exc)[:120]
 
 
+def run_depth(run):
+    return norm_depth((load_json(Path(run) / "run.json", {}, warn=False) or {}).get("depth"))
+
+
 def modules_for(run):
+    depth = run_depth(run)
     recon = load_json(run / "recon.json", {}) or {}
     inv = load_json(run / "inventory.json", {}) or {}
     target = Path(inv.get("target") or ".")
@@ -142,9 +159,14 @@ def modules_for(run):
         applicable = True if a is None else bool(a.get("applicable", True))
         if m["id"].upper() in ("CFG", "DESIGN"):
             applicable = True
-        out.append({"id": m["id"], "title": m["title"], "file": m["file"], "checks": len(m["checks"]),
+        in_depth = checks_in_depth(m, depth)
+        reason = (a or {}).get("reason", "")
+        if applicable and not in_depth:
+            applicable, reason = False, "no checks at depth %s" % depth
+        out.append({"id": m["id"], "title": m["title"], "file": m["file"], "checks": len(in_depth),
+                    "check_ids": [c["id"] for c in in_depth], "checks_total": len(m["checks"]),
                     "partitioned": m.get("partitioned", True),
-                    "applicable": applicable, "reason": (a or {}).get("reason", "")})
+                    "applicable": applicable, "reason": reason})
     return out, catalog
 
 
@@ -161,7 +183,8 @@ def cmd_check(run):
         print("  %-22s %s" % (name, _valid(run / name)))
     print("  %-22s %s" % ("recon.md", "ok" if (run / "recon.md").exists() else "missing"))
     mods, catalog = modules_for(run)
-    checks_by_mod = {m["id"]: [c["id"] for c in m["checks"]] for m in catalog}
+    print("  depth %s" % run_depth(run))
+    checks_by_mod = {m["id"]: m["check_ids"] for m in mods}
     missing_audits, missing_verify, incomplete = [], [], []
     print("\n  module  applicable  audit            findings  coverage            verify")
     for m in mods:
@@ -323,10 +346,12 @@ def main():
         return 2
     cmd, arg = sys.argv[1], sys.argv[2]
     if cmd == "init":
-        snap = None
-        if "--snapshot" in sys.argv:
-            snap = sys.argv[sys.argv.index("--snapshot") + 1]
-        return cmd_init(arg, "--resume" in sys.argv, snap)
+        def opt(name):
+            return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+        options = {"depth": opt("--depth"), "since": opt("--since"),
+                   "paths": [p for p in (opt("--paths") or "").split(",") if p] or None,
+                   "max_age_months": int(opt("--max-age")) if opt("--max-age") else None}
+        return cmd_init(arg, "--resume" in sys.argv, opt("--snapshot"), options)
     if cmd == "partitions":
         return cmd_partitions(arg)
     if cmd == "cleanup":

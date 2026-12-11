@@ -66,6 +66,7 @@ write, every decode site) rather than one representative.
 ### FILE-01 — Path traversal in file access built from external data
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T (E when writing) · CWE-22, CWE-23, CWE-36 · OWASP A01:2021 · typically a *bug*. It is a *flaw* if no filename-validation concept exists at all (L01 notes).
+- **Tier:** P1 — path traversal, Top 25 #6
 - **Course:** L03/s9 path traversal (`http://www.host.com/../../../../../../etc/shadow`).
   - Lab 2 attack 6: `serveFile`/`storeFile` do `new FileReader(FILES_DIR + urlDecode(filename))`, so `GET ../../…/etc/passwd` reads any file and `PUT` overwrites it. Lab 2 attack 1 chains this with root to rewrite `/etc/shadow`.
   - Lab 1.1: an encoded cookie value is decoded and used as a path. The info leak plus the traversal are chained.
@@ -126,6 +127,7 @@ write, every decode site) rather than one representative.
 ### FILE-02 — Decode/canonicalize before validating (encoded and double-encoded traversal)
 
 - **Classification:** Kingdom K1 Input Validation and Representation (representation) · STRIDE I, T · CWE-180, CWE-174, CWE-172, CWE-22 · OWASP A01:2021 · typically a *bug* (wrong order of operations).
+- **Tier:** P1 — decode-then-validate decides the traversal verdict
 - **Course:**
   - Lab 2 attack 7. `validateFilename` ran on the still-encoded `..%2F..%2Fetc%2Fpasswd` (`%` is allowed), then `urlDecode` in `serveFile` revived the `/`. The fix is to decode **once, centrally** in `processRequest` and remove the downstream `urlDecode` calls.
   - L08 v06 encoding attack: `URLDecoder.decode` inside a JPA `AttributeConverter` ran after `@Pattern` validation. Best practices: (1) don't decode at all if possible, (2) decode first, validate afterwards, (3) use sink-specific defences.
@@ -176,6 +178,7 @@ write, every decode site) rather than one representative.
 ### FILE-03 — Canonical containment check and path-join pitfalls (absolute paths, prefix checks, symlinks)
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, T · CWE-22, CWE-36, CWE-59, CWE-41 · OWASP A01:2021 · typically a *bug*.
+- **Tier:** P1 — containment check is core traversal evidence
 - **Course:**
   - L03 K1 path traversal fix in the extract: canonicalize (`getCanonicalPath`/`realpath`), then verify that the path starts with the allowed base directory [added in course extract].
   - Lab 1.1 fix: "resolve+canonicalize and confirm the result stays under the intended base directory" [added].
@@ -223,6 +226,7 @@ write, every decode site) rather than one representative.
 ### FILE-04 — Upload stores the file under a client-controlled name or path
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-22, CWE-73, CWE-434 · OWASP A01:2021 / A04:2021 · typically a *bug*.
+- **Tier:** P1 — client-controlled storage names, ASVS L1
 - **Course:**
   - Lab 8 Ch5. A Tomcat 7 CMS used PLUpload (`unique_names:false`). The multipart field `name` set the stored path unfiltered. `name=../../examples/shell.jsp` climbed out of the non-executing `ROOT/upload/` into the JSP-executing `examples` context, and `/examples/shell.jsp?file=/var/gold.txt` then read arbitrary files.
   - Fix taught: generate server-side random filenames and ignore the client name; canonicalize and confine to the upload dir; store outside executing contexts.
@@ -264,6 +268,7 @@ write, every decode site) rather than one representative.
 ### FILE-05 — Uploaded content can execute or is accepted without a type allowlist
 
 - **Classification:** Kingdom K1 Input Validation and Representation, plus K* Environment (executing server contexts) · STRIDE E, T · CWE-434, CWE-646 · OWASP A04:2021 · a *flaw* if no type/location policy exists, otherwise a *bug*.
+- **Tier:** P1 — executable uploads, CWE-434, ASVS L1
 - **Course:**
   - Lab 8 Ch5 (JSP web shell "jsp File Browser" written into Tomcat `examples`). Fix: allowlist content types/extensions; store uploads outside any executing context; serve as static, non-executable content or from a separate domain; disable/remove the Tomcat `examples` app.
   - L04 App s.14: remove default webapps `docs`, `examples`, `manager` in production.
@@ -312,6 +317,7 @@ write, every decode site) rather than one representative.
 ### FILE-06 — Local file inclusion: code, templates or modules loaded by a client-influenced name
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-98, CWE-829, CWE-22 · OWASP A03:2021 · typically a *bug*.
+- **Tier:** P1 — LFI, high impact, quick sink grep
 - **Course:**
   - Lab 8 Ch3 (Path Traversal / **Local File Inclusion**). `load_image.php?image=` reads `../login.php` source and `../database.db`.
   - L04 App s.40-47 forwards: `authentication_check?onsuccess=admin.jsp`. A forward target from a parameter reaches unauthorized resources; fix by whitelisting and an authorization check.
@@ -341,6 +347,7 @@ write, every decode site) rather than one representative.
 ### FILE-07 — Server-side request forgery: outbound request targets influenced by external data
 
 - **Classification:** Kingdom K1 Input Validation and Representation (target not validated) / K2 API Abuse · STRIDE I, E, S (the request carries the server's network position and identity) · CWE-918 · OWASP A10:2021 · a *flaw* if the feature has no destination policy, otherwise a *bug*.
+- **Tier:** P1 — SSRF sources, Top 10 core
 - **Course:**
   - Lab 5.5: a community-post image link fetched server-side reached an internal-only resource. The returned image's EXIF *Image Description* (read with `exiftool`) carried the flag and passwords.
   - Lab 3.5: SSRF via XXE (`<!ENTITY xxe SYSTEM "http://127.0.0.1:8888/debug">`) leaked the MySQL password and JWT signing key.
@@ -386,6 +393,7 @@ write, every decode site) rather than one representative.
 ### FILE-08 — SSRF destination controls: scheme/host allowlist, internal ranges, redirects, DNS
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I, E · CWE-918, CWE-367 (DNS rebinding check/use gap), CWE-601 · OWASP A10:2021 · typically a *bug* (incorrect validation).
+- **Tier:** P1 — SSRF to metadata, by tier definition
 - **Course:** Lab 3.5 and Lab 5.5 fix wording: "allow-list permitted destinations/schemes for server-initiated fetches; block internal/loopback ranges; egress allow-list" [added in lab extract]. L03 K1: whitelist over blacklist. L04 principle: "always assume the developer made mistakes", so test the check, not its existence.
 - **Applies when:** FILE-07 found an outbound request whose destination is (partly) user-controlled and the code attempts to validate it.
 - **Look for:**
@@ -436,6 +444,7 @@ write, every decode site) rather than one representative.
 ### FILE-09 — URL-capable file APIs and dangerous schemes (file://, jar:, php://, gopher://, pipes)
 
 - **Classification:** Kingdom K2 API Abuse (wrong assumption about what an API accepts, L03/s10) · STRIDE I, E · CWE-73, CWE-918, CWE-98 · OWASP A10:2021 / A03:2021 · typically a *bug*.
+- **Tier:** P2 — scheme semantics need API knowledge
 - **Course:**
   - Lab 3.4: `SYSTEM "file:///etc/shadow"` read via XXE.
   - Lab 3.5: `http://` entity → SSRF.
@@ -470,6 +479,7 @@ write, every decode site) rather than one representative.
 ### FILE-10 — Internal-only services and debug endpoints that trust network position (SSRF/XXE amplifiers)
 
 - **Classification:** Kingdom K3 Security Features (missing authentication/access control) / K* Environment · STRIDE I, E · CWE-306, CWE-668, CWE-200, CWE-290 · OWASP A01:2021 / A05:2021 · typically a *flaw*.
+- **Tier:** P2 — network-position trust needs architecture view
 - **Course:**
   - Lab 3.5: a hidden debug endpoint bound to `127.0.0.1:8888` returned the MySQL password and the JWT signing key once reached via XXE-SSRF. Fix: "don't bind sensitive/debug endpoints so the server can reach them unrestricted; don't expose secrets via internal endpoints".
   - L06 DiD review question: "Are internal-only endpoints still authenticated and validated, or do they rely on network position alone?"
@@ -513,6 +523,7 @@ write, every decode site) rather than one representative.
 ### FILE-11 — Process least privilege and file permissions
 
 - **Classification:** Kingdom K3 Security Features (7PK: Least Privilege Violation) / K* Environment · STRIDE E, T · CWE-250, CWE-732, CWE-276 · OWASP A05:2021 · typically a *flaw* (deployment/design decision).
+- **Tier:** P2 — permissions and least privilege, configuration
 - **Course:**
   - Lab 2 attack 1: server started with `sudo java …`, so traversal could read/overwrite `/etc/shadow`. Fix: run as an unprivileged user. Lesson: "removing capability ≠ removing vulnerability"; complete fix = least privilege **+** `validateFilename`.
   - L04 P1 s.51-52: OS command injection read `/etc/shadow` → the app ran as root; run the web process with minimal privileges.
@@ -561,6 +572,7 @@ write, every decode site) rather than one representative.
 ### FILE-12 — Web-root scope, directory listings and data files reachable via file endpoints
 
 - **Classification:** Kingdom K7 Encapsulation / K* Environment · STRIDE I · CWE-548, CWE-530, CWE-538, CWE-552 · OWASP A05:2021 · typically a *bug* (misconfiguration).
+- **Tier:** P2 — listings and web-root scope, ASVS L2
 - **Course:**
   - Lab 8 Ch3: a non-existing filename made `load_image.php` return a `scandir()` directory listing. `database.db` and `login.php` sat in the web root. Fix: never return directory listings; store data and source outside the web root.
   - Lab 5.6: vim backup files (`~`, `.swp`) in the web root exposed the PHP source. Fix: "never leave editor backup/old versions in the web root".
@@ -597,6 +609,7 @@ write, every decode site) rather than one representative.
 ### FILE-13 — Serving user-supplied files: Content-Type, Content-Disposition, nosniff, origin isolation
 
 - **Classification:** Kingdom K1 Input Validation and Representation / K7 Encapsulation · STRIDE I, E (script in the app origin → token or session theft) · CWE-79, CWE-434, CWE-116 · OWASP A03:2021 / A05:2021 · typically a *bug*.
+- **Tier:** P2 — serving headers, ASVS L2
 - **Course:**
   - Lab 4.6: users posted SVGs containing `<script>` that ran when rendered (stored XSS). Fix: sanitize SVG, or serve user images from a sandboxed origin, as attachments, or with a restrictive CSP.
   - Lab 8 Ch1: a JSON endpoint served as `text/html` executed embedded script. "The root cause is the wrong Content-Type, not missing output encoding"; add `X-Content-Type-Options: nosniff`.
@@ -631,6 +644,7 @@ write, every decode site) rather than one representative.
 ### FILE-14 — Upload and file-write size, count and quota limits
 
 - **Classification:** Kingdom K6 Code Quality (memory/resource exhaustion, L03/s17) / K1 · STRIDE D · CWE-400, CWE-770, CWE-789 · OWASP A04:2021 · typically a *bug*.
+- **Tier:** P1 — size limits ASVS L1, quick config check
 - **Course:**
   - Lab 2 attack 4: PUT body line read unbounded → `OutOfMemoryError`.
   - Lab 2 attack 5: unlimited lines appended to a `StringBuilder` until `DONE`.
@@ -665,6 +679,7 @@ write, every decode site) rather than one representative.
 ### FILE-15 — Archive extraction: zip slip, symlink entries, decompression bombs [added]
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E, D · CWE-22, CWE-23, CWE-61, CWE-409 · OWASP A01:2021 / A08:2021 · typically a *bug*.
+- **Tier:** P2 — archive handling ASVS L2/L3
 - **Course:** not taught explicitly [added]. It is the archive-entry-name variant of FILE-01. L03 K1 detection lists "zip-extraction entry names" as a path source (extract [added]). Lab 2's unbounded-input lesson applies to decompression size.
 - **Applies when:** the application extracts ZIP/TAR/JAR/7z/RAR archives that come from users or third parties (imports, theme/plugin upload, backups, document formats such as DOCX/XLSX processed by unzipping).
 - **Look for:**

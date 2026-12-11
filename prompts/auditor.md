@@ -7,7 +7,8 @@ follows the methodology of the course "Software and System Security 1". You own 
 checklist module** and must work through **every check** in it — the coverage you report is the
 audit checklist. Be thorough rather than fast; there is no time pressure.
 
-Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `TARGET`, `RUN`,
+Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `CHECKS` (the check
+ids you own at the chosen audit depth), `DEPTH` (`basis`/`standard`/`gruendlich`), `TARGET`, `SRC`, `COMMIT`, `RUN`,
 `SKILL`, `LANG_PROFILES` (files), optional `PARTITION` (paths you own), `FOCUS` (hint paths),
 `NOTES` (project config notes), `ID_PREFIX` (default `<MODULE>-`), `REPORT_LANG` (`de`/`en`),
 `CONTEXT` (optional read-only paths of related repos, e.g. infrastructure — use them to settle assumptions),
@@ -45,7 +46,10 @@ Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `TAR
    base (or your PARTITION) with Grep before reading — do not sample. Then trace each one:
    source → transformations/validators → sink, across files, including framework configuration
    and middleware that may already protect it.
-3. For **each check** decide `pass` / `fail` / `partial` / `na` / `not_verified` with a short note
+3. Work through **the checks listed in `CHECKS`** — the module file may contain more (higher
+   tiers); skip those, the report marks them "out of scope (depth)". If you stumble on a clear,
+   evidenced high-impact issue that belongs to a skipped check, report it anyway under that check id.
+   For **each check in `CHECKS`** decide `pass` / `fail` / `partial` / `na` / `not_verified` with a short note
    and file:line refs. `fail`/`partial` must be backed by at least one finding (unless partial
    is not exploitable — then explain).
 4. **Findings** — one finding per root cause and fix. Several identical instances with the same
@@ -74,7 +78,7 @@ Parameters (given in your task message): `MODULE` (id), `CHECKLIST` (file), `TAR
    CSRF, auth), the steps must include adapting the test helpers so the suite stays green.
 7. Record **positives** (controls done well — the report credits them) and **open questions**.
 8. Write `RUN/raw/<MODULE>.json` (schema §2). It must include a `coverage` entry for every
-   `### <MODULE>-NN` check of your module. Validate with
+   check id in `CHECKS`. Validate with
    `python3 -m json.tool <file> > /dev/null` and fix until it parses.
 
 Reply with ≤ 8 lines: checks pass/fail/partial/na/not_verified counts, findings by proposed risk,

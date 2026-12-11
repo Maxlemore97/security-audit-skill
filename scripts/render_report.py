@@ -23,10 +23,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lib_audit import (CONFIDENCES, LEVELS3, OWASP_BUSINESS, OWASP_LIKELIHOOD,  # noqa: E402
+from lib_audit import (CONFIDENCES, DEPTHS, LEVELS3, OWASP_BUSINESS, OWASP_LIKELIHOOD,  # noqa: E402
                        OWASP_TECHNICAL, SEV_RANK, SEVERITIES, SKILL_VERSION, as_list, compute_severity,
                        cwe_url, dump_json, esc, load_catalog, load_json, mask_deep, md_escape_cell, md_to_html,
-                       norm_path, primary_location, similarity, _RISK_MATRIX)
+                       norm_depth, norm_path, primary_location, similarity, tier_num, _RISK_MATRIX)
 
 # ---------------------------------------------------------------------------
 # i18n
@@ -66,7 +66,10 @@ L = {
         "rejected": "Rejected candidate findings (false positives)", "inventory": "Project inventory",
         "open_questions": "Open questions for the project team",
         "pass": "Pass", "fail": "Finding", "partial": "Partial", "na": "N/A", "not_verified": "Not verified",
-        "not_assessed": "Not assessed",
+        "not_assessed": "Not assessed", "out_of_depth": "Out of scope (depth)",
+        "depth": "Audit depth", "depth_basis": "Basic - P1 checks (frequently exploited, quick to find)",
+        "depth_standard": "Standard - P1 and P2 checks (professional review)",
+        "depth_gruendlich": "Thorough - P1 to P3 checks incl. defense in depth, plus attack chains",
         "confirmed": "Confirmed", "likely": "Likely", "possible": "Possible", "unverified": "Unverified",
         "low_l": "Low", "medium_l": "Medium", "high_l": "High",
         "phase": "Phase", "items": "Findings", "reason": "Reason", "previous_id": "Previous ID",
@@ -170,7 +173,10 @@ L = {
         "rejected": "Verworfene Kandidaten (False Positives)", "inventory": "Projektinventar",
         "open_questions": "Offene Fragen an das Projektteam",
         "pass": "Erfüllt", "fail": "Befund", "partial": "Teilweise", "na": "N/A", "not_verified": "Nicht verifiziert",
-        "not_assessed": "Nicht geprüft",
+        "not_assessed": "Nicht geprüft", "out_of_depth": "Nicht im Umfang (Prüftiefe)",
+        "depth": "Prüftiefe", "depth_basis": "Basis - P1-Checks (häufig ausgenutzt, schnell zu finden)",
+        "depth_standard": "Standard - P1- und P2-Checks (professionelles Review)",
+        "depth_gruendlich": "Gründlich - P1- bis P3-Checks inkl. Defense in Depth, dazu Angriffsketten",
         "confirmed": "Bestätigt", "likely": "Wahrscheinlich", "possible": "Möglich", "unverified": "Nicht verifiziert",
         "low_l": "Niedrig", "medium_l": "Mittel", "high_l": "Hoch",
         "phase": "Phase", "items": "Befunde", "reason": "Begründung", "previous_id": "Frühere ID",
@@ -463,7 +469,8 @@ def apply_accepted(findings, config):
                 f["accepted"] = {k: acc.get(k) for k in ("reason", "approved_by", "until") if acc.get(k)}
 
 
-def build_coverage(catalog, coverage, recon, findings):
+def build_coverage(catalog, coverage, recon, findings, depth="gruendlich"):
+    limit = DEPTHS[norm_depth(depth)]
     applicable = {}
     for m in as_list((recon or {}).get("applicable_modules")):
         if m.get("id"):
@@ -481,6 +488,8 @@ def build_coverage(catalog, coverage, recon, findings):
             status = cov.get("status")
             if c["id"] in by_check:
                 status = "fail"
+            elif not status and tier_num(c.get("tier")) > limit:
+                status = "out_of_depth"  # not run on purpose - must not read like a gap
             elif not status:
                 status = "na" if app.get("applicable") is False else "not_assessed"
             elif status == "fail":
@@ -831,7 +840,7 @@ def render_html(ctx):
     w('<h2 id="docinfo">%s</h2><table class="kv">' % esc(t("doc_info")))
     for k, v in [("project", meta["project"]), ("target", meta["target"]), ("commit", meta.get("commit") or "-"),
                  ("branch", meta.get("branch") or "-"), ("audit_date", meta["date"]),
-                 ("report_version", meta["version"]), ("method", t("method_value")),
+                 ("report_version", meta["version"]), ("depth", meta["depth_text"]), ("method", t("method_value")),
                  ("prepared_by", t("prepared_by_value") % SKILL_VERSION)]:
         w("<tr><th>%s</th><td>%s</td></tr>" % (esc(t(k)), esc(v)))
     w("</table>")
@@ -878,9 +887,10 @@ def render_html(ctx):
     # ---- 2 scope & methodology
     w(h_section(t("scope_method"), anchor="scope"))
     scope = cons.get("scope") or {}
-    w('<h3 class="num">%s</h3><table class="kv"><tr><th>%s</th><td>%s</td></tr><tr><th>%s</th><td>%s</td></tr></table>' % (
+    w('<h3 class="num">%s</h3><table class="kv"><tr><th>%s</th><td>%s</td></tr><tr><th>%s</th><td>%s</td></tr>'
+      '<tr><th>%s</th><td>%s</td></tr></table>' % (
         esc(t("scope")), esc(t("in_scope")), md_to_html(as_list(scope.get("in")) or [meta["target"]]),
-        esc(t("out_scope")), md_to_html(as_list(scope.get("out")) or ["-"])))
+        esc(t("out_scope")), md_to_html(as_list(scope.get("out")) or ["-"]), esc(t("depth")), esc(meta["depth_text"])))
     w('<h3 class="num">%s</h3>' % esc(t("tech_stack")))
     w("<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>" % (t("language"), t("files"), t("loc"), t("share")))
     for l in as_list(inv.get("languages"))[:12]:
@@ -1131,7 +1141,7 @@ def render_md(ctx):
     w("| | |\n|---|---|")
     for k, v in [("project", meta["project"]), ("target", meta["target"]), ("commit", meta.get("commit") or "-"),
                  ("branch", meta.get("branch") or "-"), ("audit_date", meta["date"]), ("report_version", meta["version"]),
-                 ("method", t("method_value")), ("prepared_by", t("prepared_by_value") % SKILL_VERSION)]:
+                 ("depth", meta["depth_text"]), ("method", t("method_value")), ("prepared_by", t("prepared_by_value") % SKILL_VERSION)]:
         w("| %s | %s |" % (t(k), md_escape_cell(v)))
     w("\n## %s\n" % ("Inhalt" if LANG == "de" else "Contents"))
     for i, k in enumerate(["exec_summary", "scope_method", "rating", "system", "findings_overview", "detailed", "positives", "roadmap", "appendix"], 1):
@@ -1165,8 +1175,8 @@ def render_md(ctx):
 
     w("## 2. %s\n" % t("scope_method"))
     scope = cons.get("scope") or {}
-    w("**%s:** %s  \n**%s:** %s\n" % (t("in_scope"), "; ".join(as_list(scope.get("in")) or [meta["target"]]),
-                                      t("out_scope"), "; ".join(as_list(scope.get("out")) or ["-"])))
+    w("**%s:** %s  \n**%s:** %s  \n**%s:** %s\n" % (t("in_scope"), "; ".join(as_list(scope.get("in")) or [meta["target"]]),
+                                      t("out_scope"), "; ".join(as_list(scope.get("out")) or ["-"]), t("depth"), meta["depth_text"]))
     w("### %s\n" % t("tech_stack"))
     w("| %s | %s | %s | %s |\n|---|---:|---:|---:|" % (t("language"), t("files"), t("loc"), t("share")))
     for l in as_list(inv.get("languages"))[:12]:
@@ -1724,7 +1734,9 @@ def main():
     positives = as_list(cons["positives_replace"]) if "positives_replace" in cons else as_list(cands.get("positives")) + as_list(cons.get("positives"))
     positives = mask_deep(remap_ids(positives, id_map))
     rejected = mask_deep(remap_ids(rejected, id_map))
-    coverage_modules = build_coverage(catalog, cov, recon, findings)
+    run_meta = load_json(run / "run.json", {}, warn=False) or {}
+    depth = norm_depth(run_meta.get("depth"))
+    coverage_modules = build_coverage(catalog, cov, recon, findings, depth)
     git = inv.get("git") or {}
     meta = {
         "project": cons.get("project_display_name") or config.get("project_name") or inv.get("project_name") or target.name,
@@ -1733,8 +1745,10 @@ def main():
         "date": cons.get("audit_date") or (run.name[:10] if re.match(r"\d{4}-\d{2}-\d{2}", run.name) else dt.date.today().isoformat()),
         "version": str(cons.get("report_version") or "1.0"),
         "classification": cons.get("classification") or config.get("classification") or t("classification"),
+        "depth": depth, "depth_text": t("depth_" + depth),
     }
-    if git.get("dirty"):
+    # the audit reads a snapshot of the commit; only a worktree snapshot contains uncommitted changes
+    if run_meta.get("snapshot") == "worktree" or (not run_meta and git.get("dirty")):
         meta["commit"] = (meta["commit"] or "") + " (+ uncommitted changes)"
     counts = {s: sum(1 for f in findings if f["severity"] == s and f.get("status") != "accepted") for s in SEVERITIES}
     orisk = overall_risk(findings, cons)

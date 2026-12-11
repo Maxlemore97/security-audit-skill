@@ -1,7 +1,7 @@
 ---
 name: security-audit
 description: Full multi-agent white-box security audit of a project in any programming language, checklist-driven along the "Software and System Security 1" course (7+1 Kingdoms, OWASP, STRIDE threat model, NIST 800-30 / OWASP risk rating). Produces a professional security assessment report (HTML/PDF/Markdown) and an agent-ready remediation task list. Long-running and token-heavy; run manually, e.g. twice a year.
-argument-hint: "[path] [lang=de|en] [modules=INJ,XSS] [skip=MOB] [depth=standard|deep] [pdf] [resume]"
+argument-hint: "[path] [tiefe=basis|standard|gruendlich] [seit=letztes|YYYY-MM-DD|commit] [pfade=a/**,b] [modules=INJ,XSS] [skip=MOB] [lang=de|en] [pdf] [resume] [ok]"
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/*)
 ---
@@ -56,11 +56,29 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
 
 ## Phase 0 — Setup
 1. Parse arguments: first plain token = target path (default: current working directory);
+   `tiefe=` / `depth=` audit depth `basis` | `standard` | `gruendlich` (aliases `quick`, `deep`);
+   `seit=` / `since=` incremental audit: `letztes`/`last` (files changed since the last audit),
+   a date `YYYY-MM-DD` or a commit; `pfade=` / `paths=` comma list of path globs to limit the audit;
    `lang=` report language (default: the language the user is talking to you in; German → `de`);
-   `modules=` / `skip=` comma lists of module ids; `depth=deep` adds the attack-chain phase;
-   `pdf` renders a PDF; `resume` continues the latest run directory; `context=<path>[,<path>]`
-   adds read-only related repositories (infrastructure, platform) the agents may consult.
-2. `python3 <SKILL>/scripts/run_status.py init <TARGET> [--resume]` → JSON with RUN, SRC (frozen
+   `modules=` / `skip=` comma lists of module ids; `pdf` renders a PDF; `resume` continues the
+   latest run directory; `context=<path>[,<path>]` adds read-only related repositories
+   (infrastructure, platform) the agents may consult; `ok` = take defaults, ask nothing.
+1b. **Ask for the options the user did not give** (unless `ok` or `resume`): one AskUserQuestion
+   call, only with the questions whose option is missing from the arguments, so nobody has to
+   know the options beforehand:
+   - *Prüftiefe / depth*: Standard (Recommended) — P1+P2 checks, professional review ·
+     Basis — only P1 checks (frequently exploited, quick to find), roughly a third of the agents'
+     work, good for a quick check or between full audits · Gründlich — all checks incl. defense in
+     depth and hardening, plus attack chains; most expensive.
+   - *Umfang / scope*: Whole project (Recommended for the first audit) · Only changes since the
+     last audit (offer only if `security-audit/ledger.json` exists; Recommended then) · Only some
+     paths (user names them via "Other") · Changes since a date or commit (via "Other").
+   - *Ausgabe / output*: HTML + Markdown (Recommended) · additionally PDF.
+   Module selection stays an argument (`modules=`/`skip=`); mention it in the scope question's
+   description. Ask in the user's language. Then summarise the chosen options in one line.
+   **Depth controls:** `basis` → checks with tier P1, one QA round; `standard` → P1+P2, two QA
+   rounds; `gruendlich` → P1–P3, deep mode for auditors, attack-chain phase, two QA rounds.
+2. `python3 <SKILL>/scripts/run_status.py init <TARGET> [--resume] --depth <depth> [--paths <globs>] [--since <x>]` → JSON with RUN, SRC (frozen
    copy of the audited commit, outside the repo), COMMIT, `dirty`, previous run, project config,
    gitignore state (exit code 0; `"gitignored": false` is information, not an error).
    If `dirty` is true, ask the user once: audit the last commit (default; uncommitted changes are
@@ -88,7 +106,8 @@ PARTITION_HINT (the inventory size class). Then:
 
 ## Phase 2 — Domain audits (1 auditor per module, parallel)
 For each applicable module spawn an auditor (role `prompts/auditor.md`) with:
-`MODULE`, `CHECKLIST` (absolute path of the module file), `TARGET`, `RUN`, `SKILL`,
+`MODULE`, `CHECKLIST` (absolute path of the module file), `CHECKS` (the module's `check_ids` from
+`run_status.py modules` — only the checks of the chosen depth), `DEPTH`, `TARGET`, `SRC`, `COMMIT`, `RUN`, `SKILL`,
 `LANG_PROFILES` (absolute paths of `reference/languages/<lang>.md` for every language recon
 listed; `_generic.md` if none fits), `FOCUS` (recon focus_hints for the module), `NOTES`.
 - Large repos (recon `partitions` non-empty): one auditor per module × partition with
@@ -99,7 +118,7 @@ listed; `_generic.md` if none fits), `FOCUS` (recon focus_hints for the module),
 - **Before launching Phase 2**, tell the user the number of auditors (and the expected verifiers,
   roughly one per module with findings). If more than 30 agents would start, ask whether to
   continue, narrow the scope (`paths=`, `modules=`) or lower the depth.
-- `depth=deep`: tell auditors "deep mode: also review test helpers, scripts and infrastructure
+- `gruendlich`: tell auditors "deep mode: also review test helpers, scripts and infrastructure
   code in scope, and follow every data flow across service boundaries".
 After all waves: `run_status.py check <RUN>`. For modules with **missing** output re-spawn the
 auditor once. For **incomplete coverage**, send the agent (SendMessage, if available) or a new
@@ -113,7 +132,7 @@ More than ~25 findings in a module: split them into slices of ≤ 25 ids and run
 slice (`IDS` = the slice, `OUTPUT` = `RUN/raw/verify-<MODULE>.json`, `verify-<MODULE>--2.json`, …);
 merge and check read all slices. Check with `run_status.py check`.
 
-`depth=deep` only — **attack-chain phase**: after verification, spawn one agent with this task:
+`gruendlich` only — **attack-chain phase**: after verification, spawn one agent with this task:
 "Read RUN/recon.md and all RUN/raw/*.json. Build attack trees (course L10) for the 3–5 most
 valuable assets and look for *chains* of individually lower-rated issues that together reach a
 high-impact goal, and for critical paths no module covered. Report only evidenced chains as
@@ -140,7 +159,7 @@ coverage empty) to RUN/raw/CHAIN.json." Then verify CHAIN.json like any module.
 Read the renderer's warnings; fix the cause (usually in consolidation.json) and re-render.
 Finally run `run_status.py check <RUN>` once more.
 
-**Mandatory QA — two rounds by default** (role `prompts/qa.md`, parameters RUN, SKILL, TARGET, ROUND,
+**Mandatory QA — two rounds (`basis`: one round)** (role `prompts/qa.md`, parameters RUN, SKILL, TARGET, ROUND,
 REPORT_LANG, CONTEXT, PREVIOUS_QA). The QA agent writes `RUN/qa-<N>.md`; then re-run the lead with
 `QA=<that file>` (it fixes via consolidation.json), re-merge if `keep_separate` changed, re-render,
 and run QA round 2. A third round only if round 2 still finds blockers. Summary of what QA checks:

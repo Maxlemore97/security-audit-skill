@@ -66,6 +66,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-01 — Shared mutable state in concurrently executed code
 
 - **Classification:** Kingdom K4 Time and State [L05/s27] · STRIDE S, I, T · CWE-362, CWE-366, CWE-567, CWE-488 · OWASP ASVS 4.0 V1.11.3 · typically a *bug*. It is a *flaw* when the architecture keeps per-user state in singletons by design.
+- **Tier:** P2 — shared mutable state needs concurrency reasoning
 - **Course:**
   - `SessionIDGenerator` [L05/s26-27] has `private static String newSessionID;`, written by `createSessionID()` and read by `getSessionID()`.
   - The interleaving A.create → B.create → B.get → A.get gives two users the **same** session ID, so one user may reach the other's (possibly authenticated) session.
@@ -111,6 +112,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-02 — Thread-unsafe library objects shared across threads `[added]`
 
 - **Classification:** Kingdom K4 Time and State · STRIDE T, I, D · CWE-362, CWE-662, CWE-488 · typically a *bug*
+- **Tier:** P2 — thread-unsafe objects need library knowledge
 - **Course:** `[added]`. This applies the course's shared-resource rule [L05/s25-27] to library objects; the course does not name specific classes.
 - **Applies when:** objects whose documentation says they are not thread-safe are stored in static, singleton or module scope and used during request handling.
 - **Look for:**
@@ -130,6 +132,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-03 — Lost update: non-atomic read-modify-write on balances, stock and counters `[added]`
 
 - **Classification:** Kingdom K4 Time and State · STRIDE T, R · CWE-362, CWE-366, CWE-667 · OWASP A04:2021 · OWASP ASVS 4.0 V1.11.3, V11.1.6 · typically a *bug*
+- **Tier:** P2 — lost updates on money, ASVS L2
 - **Course:** `[added]`. The course gives the general race definition [L05/s25] and the in-memory shared-state form [L05/s26-27]. It does not teach lost updates or check-then-act in databases. Mention this provenance in findings.
 - **Applies when:** the application updates numeric or state values that matter for security, money or limits.
 - **Look for:**
@@ -159,6 +162,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-04 — Check-then-act on database state without constraint, lock or transaction `[added]`
 
 - **Classification:** Kingdom K4 Time and State · STRIDE T, S, E · CWE-367, CWE-362 · OWASP A04:2021 · OWASP ASVS 4.0 V11.1.6 · typically a *bug*. It is a *flaw* if the data model has no uniqueness or consistency enforcement by design.
+- **Tier:** P2 — check-then-act needs schema and flow
 - **Course:** `[added]`, the database analogue of TOCTOU. A check comes before the use, and "at the time of use, the program assumes the check still applies" [L05/s28]. The course fix "don't do your own checks, let the authority enforce them" (the OS, [L05/s31]) maps to letting the database enforce uniqueness and consistency.
 - **Applies when:** the application checks for existence, uniqueness or availability and then creates or modifies state.
 - **Look for:**
@@ -181,6 +185,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-05 — Limits and single-use items under concurrent requests (double spending) `[added]`
 
 - **Classification:** Kingdom K4 Time and State · STRIDE T, R, E · CWE-362, CWE-367, CWE-837, CWE-799 · OWASP A04:2021, API6:2023 · OWASP ASVS 4.0 V1.11.3 · a *bug*, or a *flaw* when no single-use or limit enforcement exists by design
+- **Tier:** P2 — double spending; frequently exploited, needs tracing
 - **Course:** `[added]`. The course has no race lab, and no double-order race was found in the course labs. Related course requirements:
   - Exam Q5: one vote per authenticated device; replay protection with nonces or sequence numbers.
   - L10 FunnyMoney R13: confirmation messages "must not be reusable".
@@ -209,6 +214,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-06 — File TOCTOU: check by name, then use by name
 
 - **Classification:** Kingdom K4 Time and State [L03/s14; L05/s28] · STRIDE E, T, I · CWE-367, CWE-59, CWE-363 · OWASP ASVS 4.0 V11.1.6 · typically a *bug*
+- **Tier:** P3 — file TOCTOU mostly privileged/native, ASVS L3
 - **Course:**
   - The setuid program [L05/s29] runs `if (!access(file, W_OK)) { … fd = fopen(file, "w+"); … }`.
   - `access()` checks the **real** uid, while `fopen` runs with the **effective** uid (root). Between check and use the attacker re-points a symbolic link to a protected file (e.g. `/etc/shadow`) [L05/s30], and the program writes to it.
@@ -246,6 +252,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-07 — Insecure temporary files and predictable file creation in shared directories `[added]`
 
 - **Classification:** Kingdom K4 Time and State (`[added]` mapping: original 7PK "Insecure Temporary File") · STRIDE T, I, E · CWE-377, CWE-378, CWE-379, CWE-59 · typically a *bug*
+- **Tier:** P3 — temp files rarely exploitable in containers
 - **Course:** `[added]`. The course material does not cover temp-file races. The mechanism is the TOCTOU of [L05/s28-31]: a name is chosen or checked first and opened later.
 - **Applies when:** code creates temporary, lock, PID or cache files, especially in `/tmp`, `/var/tmp` or other shared directories.
 - **Look for:**
@@ -264,6 +271,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-08 — Timing side channel in secret comparison
 
 - **Classification:** Kingdom K4 Time and State — timing issue [L03/s21-22] · STRIDE I, S · CWE-208, CWE-385 · OWASP A07:2021 (authentication secrets) / A02:2021 (MAC verification) · typically a *bug*
+- **Tier:** P3 — timing side channel, by tier definition
 - **Course:**
   - Find-the-Security-Error Exercise 2 [L03/s21]: `checkPassword()` first returns `false` if the lengths differ, then returns at the **first** wrong character.
   - "The duration of the password check depends on the number of correct characters" [L03/s22]. This allows incremental left-to-right recovery, "much faster than a brute force attack".
@@ -305,6 +313,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-09 — Session ID not renewed across authentication boundaries
 
 - **Classification:** Kingdom K4 Time and State [L03/s14] · STRIDE S, E · CWE-384 · OWASP A07:2021 · OWASP ASVS 4.0 V3.2.1 · typically a *bug*. It is a *flaw* if the session management is home-made without renewal by design.
+- **Tier:** P1 — session fixation, quick framework check
 - **Course:**
   - "Using the same session ID across authentication boundaries may allow an attacker to hijack authenticated sessions" [L03/s14].
   - Exam Q4e: a session ID issued before authentication, with an extremely long lifetime, is a fixation and exposure risk.
@@ -326,6 +335,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-10 — Multi-step workflow state can be skipped, reordered or replayed `[added]`
 
 - **Classification:** Kingdom K4 Time and State (state), or Kingdom K7 Encapsulation when the state is kept on the client [L03/s18] · STRIDE T, R, E · CWE-841, CWE-294, CWE-372, CWE-642 · OWASP A04:2021, API6:2023 · OWASP ASVS 4.0 V11.1.1 · typically a *flaw*
+- **Tier:** P2 — workflow bypass needs flow modelling (ASVS L1)
 - **Course:** `[added]` as a check. Course anchors:
   - "Session state information should only be maintained on the server" [L03/s18 notes; K7 hidden fields].
   - L10 FunnyMoney R13: confirmation messages "must only be valid for the current login or payment confirmation process, i.e., they must not be reusable", implemented with a per-message 128-bit random value.
@@ -359,6 +369,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-11 — Async interleaving: single-threaded does not mean race-free `[added]`
 
 - **Classification:** Kingdom K4 Time and State · STRIDE T, I · CWE-362, CWE-367 · typically a *bug*
+- **Tier:** P2 — async interleavings need await analysis
 - **Course:** `[added]`. The course's statement that tasks run "(quasi) parallel" [L03/s13] also covers event-loop concurrency: requests interleave at every `await`, callback or promise boundary.
 - **Applies when:** Node.js, Python asyncio/Trio, async C#/Kotlin/Rust, or callback-based code serves concurrent requests. Also background jobs and queue workers.
 - **Look for:**
@@ -377,6 +388,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-12 — State leaking between requests or users via thread reuse, pooling or caching `[added]`
 
 - **Classification:** Kingdom K7 Encapsulation (`[added]` mapping: original 7PK "Data Leaking Between Users"; course K7 goal [L03/s18]) · STRIDE I, S · CWE-488, CWE-524, CWE-226 · OWASP A01:2021 · typically a *bug*
+- **Tier:** P2 — cross-user leakage via pooling or caching
 - **Course:** `[added]`. It protects the course's K7 goal "make sure that one user of a web application cannot access the data of another current user" [L03/s18]. Lab 6 §5 (Heartbleed) shows how reused memory leaks earlier requests' data.
 - **Applies when:** the application uses thread pools with per-thread storage, object or buffer pools, or caches that may hold per-user data.
 - **Look for:**
@@ -395,6 +407,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-13 — Deadlocks, lock misuse and concurrency-induced denial of service
 
 - **Classification:** Kingdom K4 Time and State — deadlock [L03/s14] · STRIDE D · CWE-833, CWE-667, CWE-764, CWE-400 · typically a *bug*
+- **Tier:** P3 — deadlocks and lock misuse, ASVS L3
 - **Course:**
   - "Poor usage of locking mechanisms can lead to deadlock (and therefore availability problems)" [L03/s14].
   - Races are "most of the time … robustness problems (availability)" [L05/s25].
@@ -419,6 +432,7 @@ named below belong in the regression tests of the remediation.
 ### RACE-14 — Signal handlers and process-level races (C/C++, POSIX) `[added]`
 
 - **Classification:** Kingdom K4 Time and State (`[added]` mapping: original 7PK "Signal Handling Race Conditions") · STRIDE T, D, E · CWE-364, CWE-479, CWE-828, CWE-403 · typically a *bug*
+- **Tier:** P3 — signal races, rare, POSIX only
 - **Course:** `[added]`, not covered. It falls under the course's race definition [L05/s25].
 - **Applies when:** C/C++/Obj-C code installs signal handlers, forks, or spawns child processes, especially in setuid or long-running daemons.
 - **Look for:**

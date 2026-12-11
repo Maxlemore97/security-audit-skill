@@ -66,6 +66,7 @@ who files the finding.
 ### CFG-01 — Production profile: debug mode, dev servers and diagnostic switches off
 
 - **Classification:** K* Environment (debug mode, framework misconfiguration) · STRIDE I, E · CWE-489, CWE-215, CWE-532 · OWASP A05:2021 · typically a *bug* (config error); *flaw* if there is no dev/prod separation at all
+- **Tier:** P1 — debug or dev mode in production, fast, high impact
 - **Course:** L08: during development the course renames `error.html` to `_error.html` and adds four `spring.web.error.*` lines — "Don't forget to remove the four lines and to rename the error templates to the original file names in production!" (the course's own v03–v06 code ships in dev state). L09 slide 11: dev settings "make sense during development, but should be removed in production". L04 App s.13-16: insecure framework settings, overly informative errors. FunnyMoney R10/T10: sensitive data must not be logged — logging full requests for diagnostics "makes no sense, because developers would see sensitive data" (L10 exercise).
 - **Applies when:** always (every framework/runtime has debug or development switches).
 - **Look for:**
@@ -92,6 +93,7 @@ who files the finding.
 ### CFG-02 — Environment separation: test-only security bypasses and dev settings reachable in production
 
 - **Classification:** K* Environment / K6 Code Quality (leftover debug code) · STRIDE E, S · CWE-489, CWE-1188, CWE-912 · OWASP A05:2021 · *flaw* when the bypass is part of the design, otherwise *bug*
+- **Tier:** P1 — test bypasses reachable in prod = auth bypass
 - **Course:** L08/L09 dev-vs-production practice (the course's own code was left in dev state); S06-20 Secure by Default; S06-12 Fail Securely ("a failure must not compromise the security", e.g. a missing configuration); L03/s16 "forgetting to remove old code"; S06-21 Minimize Attack Surface. Test-bypass patterns are `[added]`.
 - **Applies when:** always.
 - **Look for:**
@@ -112,6 +114,7 @@ who files the finding.
 ### CFG-03 — Default accounts and sample applications in deployed components
 
 - **Classification:** K* Environment (default credentials, sample apps) · STRIDE S, E, I · CWE-1392, CWE-1188, CWE-489 · OWASP A05:2021, A07:2021 · typically a *bug*
+- **Tier:** P1 — default credentials and sample apps are routinely exploited
 - **Course:** L04 App s.13-14: "enabled default accounts with default passwords"; Tomcat default webapps `docs`, `examples`, `host-manager`, `manager`, `ROOT` → remove in production; `tomcat-users.xml` `<user username="admin" password="password" roles="admin-gui,manager-gui"/>`. Lab 8 Ch5: traversal dropped `shell.jsp` into `webapps/examples/` because `/examples` executes JSP — fix includes "disable/remove the Tomcat examples app". S06-20: "No default passwords ... Force the user to set or change the password during initial configuration". S06-21: install only necessary software. L08: DB password `marketplace` "is a poor choice, but is fine for demonstration purposes". Exam Q6b: launch code `00000000`.
 - **Applies when:** the repo deploys third-party components (app servers, databases, brokers, caches, admin UIs) or builds images based on them.
 - **Look for:**
@@ -130,6 +133,7 @@ who files the finding.
 ### CFG-04 — Management, monitoring and debug endpoints enabled or exposed
 
 - **Classification:** K* Environment · STRIDE I, E, D · CWE-749, CWE-215, CWE-306 · OWASP A05:2021 · *flaw* if management shares the public listener by design, otherwise *bug*
+- **Tier:** P1 — exposed actuator/debug endpoints leak secrets fast
 - **Course:** S06-21 Minimize Attack Surface, review question "Are management interfaces (metrics, health, JMX, actuator `[added]`) exposed publicly?"; L02/s14 and L10 slide 62: admin functionality in a separate application reachable "only from the company-internal admin network or over VPN"; L10 library R4 "Only TCP ports 22 / 443 are reachable from the outside".
 - **Applies when:** the application exposes HTTP/RPC listeners or runs in a runtime with remote diagnostics (JVM, Node, Go, .NET, Python).
 - **Look for (what is enabled and where it listens):**
@@ -148,6 +152,7 @@ who files the finding.
 ### CFG-05 — Least-privilege database account
 
 - **Classification:** K3 Security Features (least privilege violation) · STRIDE E, T, I · CWE-250, CWE-272 · OWASP A05:2021 · *flaw* if one all-powerful account is the design, *bug* if grants are misconfigured
+- **Tier:** P2 — damage limiter; needs DB grant analysis
 - **Course:** S06-16 bad example: a web-app DB user with full rights, "sometimes including schema modification ... an SQL injection then exposes all tables". L08 "Data Model (2)": dedicated user `marketplace` with `GRANT SELECT ON marketplace.*` and `GRANT INSERT, DELETE` on `Product`/`Purchase` — "only the necessary rights needed by the application (principle of least privilege)"; it limits damage ("cannot execute DROP, ALTER") but not reads within the granted scope. L04 P1 s.44 "Access the database with minimal privileges". L10 library R13. Lab 9: the restricted grants stopped an over-posting UPDATE (defense in depth). L01: Heartland — SQLi escalated to OS command execution.
 - **Applies when:** the application uses a database or data service with its own accounts.
 - **Look for:**
@@ -166,6 +171,7 @@ who files the finding.
 ### CFG-06 — Least-privilege process, container and deployment file permissions
 
 - **Classification:** K3 Security Features / K* Environment · STRIDE E, T · CWE-250, CWE-269, CWE-732 · OWASP A05:2021 · *flaw* (deployment design) or *bug*
+- **Tier:** P2 — amplifier (P1 bullets move to INFRA-10)
 - **Course:** Lab 2.1: server started with `sudo java ...` → path traversal read and overwrote `/etc/shadow`; fix = least privilege **plus** filename validation ("removing capability ≠ removing vulnerability"). L04 P1 s.51-52: command injection in an app running as root = "remote root shell access … about as powerful as it can get". S06-15/16: Postfix — only the small master daemon runs as root. L10 library R10: the web app "should only get read access to the web resources on disk and write access to the logs". Lab 9/L09: key file readable only by the app's own user. Exam Q2d: a non-setuid binary runs injected commands with the invoking user's rights. Lab 8 Ch2 infrastructure fix: "run app as non-root in a locked-down container with read-only FS; egress filtering; seccomp/AppArmor".
 - **Applies when:** the repo contains Dockerfiles, compose files, k8s/Helm manifests, systemd units, start scripts or IaC.
 - **Look for:**
@@ -186,6 +192,7 @@ who files the finding.
 ### CFG-07 — Framework and platform security defaults explicitly disabled or weakened
 
 - **Classification:** K* Environment (framework issues) · STRIDE depends on the control · CWE-16, CWE-1188 · OWASP A05:2021 · typically a *bug* (explicit opt-out)
+- **Tier:** P2 — opt-out inventory; owning modules rate most
 - **Course:** L08 principle "Secure defaults; don't disable them" — Spring Security requires authentication and CSRF protection by default, Tomcat sets HttpOnly/Secure, Thymeleaf `th:text` escapes; "findings typically are explicit opt-outs: `permitAll()`, `csrf.disable()`, `http-only=false`, `th:utext`, verbose error props". L04 App s.16: "understand your frameworks / libraries and configure them correctly". S06-20 Secure by Default. L09: `csrf.disable()` is acceptable for a stateless API authenticated by the `Authorization` header — context matters. P3 s.42: SpotBugs found the CSRF-disable configuration.
 - **Applies when:** a web, API, desktop or runtime framework with security settings is used.
 - **Look for — inventory of opt-outs (record evidence; owner files the finding):**
@@ -211,6 +218,7 @@ who files the finding.
 ### CFG-08 — Perimeter components: TLS termination, forwarded headers and WAF reliance
 
 - **Classification:** K2 API Abuse (wrong security assumptions) / K* Environment · STRIDE S, E, I · CWE-693, CWE-348, CWE-290, CWE-319 · OWASP A05:2021, A04:2021 · typically a *flaw*
+- **Tier:** P2 — topology knowledge; config mostly outside repo
 - **Course:** L01/s20-22: network security devices (WAF, IPS) "cannot detect all attack variations"; reactive approaches "are signs of poor software security practice"; acceptable only as defense in depth on top of an SDL, never "the only security measure". L11 slide 14 notes: a WAF in front of an SQLi-vulnerable app "may impede" — not a fix; evasion and attacks from another compromised internal system remain. L04 App s.20/25: WAF virtual patching only bridges until the real patch. Lab 8 Ch4: the WAF's pre-authentication trusted backend-set `LOGON=ok`/`MOD_BUT_Username` cookies; CRLF injection forged them → admin. S06-8/9: TLS only at the edge with "communication ... in the clear" internally is a single layer. L08/L09: HTTPS with HTTP→HTTPS redirect (web) or HTTPS only (API). L03/s11 (K2): reverse DNS as access control is a wrong assumption.
 - **Applies when:** the system is deployed behind reverse proxies, load balancers, ingress controllers, API gateways, CDNs or WAFs, or terminates TLS itself.
 - **Look for:**
@@ -229,6 +237,7 @@ who files the finding.
 ### CFG-09 — Compiler, interpreter and runtime flags that remove or weaken security
 
 - **Classification:** K* Environment (insecure compiler optimization; runtime settings) · STRIDE E, T, I · CWE-14, CWE-295, CWE-1188 · OWASP A05:2021 · typically a *bug*
+- **Tier:** P2 — global TLS-off flags severe but uncommon
 - **Course:** L03/s19 (K*): "the developer overwrites sensitive data in memory, but the compiler removes this write operation to optimize the code" — the environment (compiler, runtime) can silently remove security code. L02/s13: turn on compiler and OS security features, never ignore warnings. L07/S06-20: JSSE defaults are secure; don't override them. Generalisation to interpreters and runtime switches is `[derived]`/`[added]`.
 - **Applies when:** always (managed runtimes, interpreters, native builds, start scripts, container `ENV`).
 - **Look for:**
@@ -246,6 +255,7 @@ who files the finding.
 ### CFG-10 — Known-vulnerable and outdated components
 
 - **Classification:** K* Environment · STRIDE depends on the CVE · CWE-1104, CWE-1395 · OWASP A06:2021 · typically a *bug* (operations issue)
+- **Tier:** P1 — known critical CVEs in lockfile
 - **Course:** L04 App s.24-25: affects all layers (OS, web/app server, DBMS, frameworks, libraries); check a component's **security history** before choosing it ("software that had many security issues in the past will likely have several in the future"); monitor advisories; **patch quickly** (a 1:1 test system helps); bridge gaps without a patch via WAF/IDS rules and more log inspection; periodic Nessus/OpenVAS scans. L01/s11, s16: Code Red and WannaCry patches were available a month before the attacks. Lab 8 Ch5: Tomcat 7.0.8.
 - **Applies when:** always (third-party dependencies, base images, runtimes).
 - **Look for:**
@@ -264,6 +274,7 @@ who files the finding.
 ### CFG-11 — Dependency integrity: lockfiles, pinning, sources and typosquatting
 
 - **Classification:** K* Environment (CI/CD and supply chain) · STRIDE T, E · CWE-829, CWE-494, CWE-1357 · OWASP A08:2021 · *flaw* (build design) or *bug*
+- **Tier:** P2 — needs a supply-chain attacker; lockfile check fast
 - **Course:** L01/s9-17: "supply chain attack (e.g. SolarWinds)" — all customers of the provider became attackable. L10 lists "compromising the code repository" among the attack points; FunnyMoney treats the integrity of the app code as an asset (T2/T16: modified apps distributed through spoofed links). Everything below is `[added]`.
 - **Applies when:** the project uses a package manager, container base images or downloads build inputs.
 - **Look for:**
@@ -284,6 +295,7 @@ who files the finding.
 ### CFG-12 — Deprecated and dangerous APIs, EOL runtimes and suppressed warnings
 
 - **Classification:** K6 Code Quality (deprecated code) / K2 API Abuse (dangerous functions) · STRIDE depends · CWE-477, CWE-242, CWE-676 · OWASP A06:2021 · typically a *bug*
+- **Tier:** P3 — inventory; exploitation owned by other modules
 - **Course:** L03/s17: deprecated classes and functions "should no longer be used for various reasons ... but also due to security defects!" — "Always try to get rid of the deprecated component by replacing it"; examples: Java `Thread` methods, C `gets()` → `fgets()`/`getline()`. L03/s10: some functions "simply can't be used in a secure fashion". L03/s17 notes: compiler warnings "are easily ignored (which you never should do, warnings nearly always make sense!)". Lab 5.6: deprecated single-argument `parse_str($query)` let an attacker inject arbitrary PHP variables.
 - **Applies when:** always.
 - **Look for:**
@@ -306,6 +318,7 @@ who files the finding.
 ### CFG-13 — CI/CD pipeline security and separation of deployment privileges
 
 - **Classification:** K* Environment (CI/CD and supply chain) · STRIDE T, E, I, R · CWE-78, CWE-829, CWE-250, CWE-269 · OWASP A08:2021 · *flaw* (pipeline design) or *bug*
+- **Tier:** P1 — pull_request_target and injection (→ INFRA-01/02)
 - **Course:** S06-18 Separation of Privileges in the SDLC: "developers must not deploy to production. Development → testing and approval → deployment are done by different people or teams"; review question "In CI/CD config, can a developer push straight to production without review or approval?". L10: "compromising the code repository" as an attack point; L01 supply-chain attacks. Workflow-specific attacks are `[added]`.
 - **Applies when:** CI/CD configuration is in the repo (`.github/workflows`, `.gitlab-ci.yml`, `Jenkinsfile`, `azure-pipelines.yml`, `.circleci`, `bitbucket-pipelines.yml`).
 - **Look for (GitHub Actions):**
@@ -327,6 +340,7 @@ who files the finding.
 ### CFG-14 — Container images and infrastructure-as-code exposure
 
 - **Classification:** K* Environment · STRIDE I, T, E, D · CWE-1327, CWE-668, CWE-16 · OWASP A05:2021 · *flaw* or *bug*
+- **Tier:** P1 — public data stores and buckets (→ INFRA-11)
 - **Course:** S06-21: "Install only necessary software on production systems, with no unnecessary exposed services"; "use packet-filtering firewalls so internal services are not exposed to the Internet"; review question "Does the service bind to `0.0.0.0` when it should listen on localhost or an internal interface only?". L10 library R4 "Only TCP ports 22 / 443 are reachable from the outside". S06-8/9: harden the "hidden" internal components too. Lab 8 Ch2: read-only file system and egress filtering would have blocked the reverse shell. Container/IaC specifics are `[added]`.
 - **Applies when:** Dockerfiles, compose files, Kubernetes/Helm manifests or Terraform/CloudFormation/Bicep/Pulumi code are present.
 - **Look for:**

@@ -51,6 +51,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-01 — TLS certificate and hostname validation never disabled
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, I, T · CWE-295, CWE-297 · OWASP A02:2021, A07:2021 · typically a *bug*. It is a *flaw* if the design gives users or config an option to skip verification.
+- **Tier:** P1 — disabled cert validation: grep-able, high impact
 - **Course:**
   - JSSE checks only that the certificate chains to the truststore. Per the course, hostname/CN, validity period and revocation "have to be done by the programmer" (L07 s.38-39 notes, s.51 notes).
   - Don't let users click through certificate warnings; about 50 % do (L06 s.25).
@@ -125,6 +126,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-02 — TLS on every sensitive channel with secure versions and cipher suites
 
 - **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I, T · CWE-319, CWE-326, CWE-327, CWE-757 · OWASP A02:2021 · a *bug* when misconfigured, a *flaw* when internal hops are designed as cleartext.
+- **Tier:** P1 — cleartext channels and old TLS, ASVS L1
 - **Course:**
   - Requirement "Communication must be done over a cryptographically protected channel" (L02 s.9).
   - JSSE defaults are "secure": TLS 1.2/1.3, TLS 1.0/1.1 disabled, SSL 2/3 unsupported, and the client "offers only strong cipher suites" (L07 s.32-37).
@@ -192,6 +194,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-03 — Cryptographically secure randomness for every security value
 
 - **Classification:** Kingdom K3 Security Features (insecure randomness). L05 files `java.util.Random` for session IDs under K2 API Abuse. · STRIDE S, I · CWE-330, CWE-338, CWE-337 · OWASP A02:2021 · typically a *bug*. Predictable seeding by design is a *flaw* (Planet Poker, L01 s.26).
+- **Tier:** P1 — Math.random tokens: common, quick, exploitable
 - **Course:**
   - "Using insecure pseudo random number generators (or seeding secure ones with predictable values) will result, e.g., in weak key material" (L03 s.12).
   - Planet Poker seeded with milliseconds since midnight, so the shuffle was predictable. Netscape seeded with time + PID + PPID, giving guessable SSL keys. Exploitation needs no break-in and is "virtually impossible to detect" (L01 s.26).
@@ -243,6 +246,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-04 — No hard-coded, embedded or leaked key material
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, S, T · CWE-321, CWE-798, CWE-532 · OWASP A02:2021 · typically a *bug*. It is a *flaw* when no key-provisioning concept exists.
+- **Tier:** P1 — hard-coded keys, found quickly
 - **Course:**
   - "Hiding a secret such as a cryptographic key in a code binary is virtually impossible (e.g., search for randomness)". Obscurity test: "If I were publishing the entire design and source code … would it still be secure?" (L06 s.27-28).
   - "Not a good idea to hardcode a password into a program" (keystore password, L07 s.46 notes).
@@ -302,6 +306,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-05 — Encryption always provides integrity (AEAD or Encrypt-then-MAC with a keyed MAC)
 
 - **Classification:** Kingdom K3 Security Features · STRIDE T (I via padding oracles) · CWE-353, CWE-327 · OWASP A02:2021, A08:2021 · a *flaw* when the format has no integrity field, a *bug* when a MAC exists but is misapplied.
+- **Tier:** P2 — needs flow tracing of MAC/AEAD (ASVS L2)
 - **Course:**
   - "Encryption should not be used without integrity protection (e.g., a MAC or using a cipher mode such as GCM)". The course's own AESTest and HybridTest are flagged insecure for this reason (L07 s.25, s.56, s.65).
   - Lab 7 §3 rules:
@@ -356,6 +361,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-06 — Integrity verified before decrypted data is used; failures fail closed
 
 - **Classification:** Kingdom K5 Error Handling / K3 Security Features · STRIDE T, E · CWE-347, CWE-354, CWE-636, CWE-252 · OWASP A02:2021, A08:2021 · typically a *bug*.
+- **Tier:** P2 — verify-before-use needs control-flow reading
 - **Course:**
   - Fail Securely: a failure must not compromise security. The course lists "MAC check fails → still process data" among fail-open fallbacks (L06 s.12-14).
   - In the Lab 7 framework, `HybridDecryption.decryptDocumentStream` records `AutIntState.invalid` but **still decrypts**, and `SLDecrypt` **writes the plaintext to disk** even when the MAC or signature is wrong. The correct behaviour is to abort before decryption or output `[added observation]`.
@@ -404,6 +410,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-07 — No ECB mode (explicit or library default)
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P1 — ECB grep-able, ASVS L1
 - **Course:**
   - "Make sure not to use ECB mode", "ECB Mode is Evil", "never use ECB mode, but (at least) use CBC" (L07 s.25, s.59-61).
   - `Cipher.getInstance("AES")` equals `AES/ECB/PKCS5Padding`. A bare `AES`, `DES` or `Blowfish` defaults to ECB (L07 s.17). Lab 7 §2.3.2 calls ECB "(which is insecure!)".
@@ -436,6 +443,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-08 — IVs and nonces fresh, correctly sized, never reused with the same key
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-329, CWE-323, CWE-1204 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P2 — static IVs grep-able; uniqueness needs reasoning
 - **Course:**
   - "Never use the same IV twice as long as the key remains unchanged!" and "never use the same keystream twice!" (L07 s.20 notes).
   - **`doFinal` resets the Cipher**, so encrypting again with the same object reuses the IV and keystream (L07 s.20 notes).
@@ -495,6 +503,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-09 — No broken or deprecated ciphers (DES, 3DES, RC4, Blowfish, RC2)
 
 - **Classification:** Kingdom K3 Security Features (weak encryption) · STRIDE I · CWE-327, CWE-326 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P1 — broken ciphers grep-able, ASVS L1
 - **Course:**
   - "Even communication protocols that are considered secure often support older algorithms due to backward compatibility (e.g., DES / RC4 / MD5 in TLS)" (L03 s.12).
   - RC4 is "no longer considered to be secure" (Lab 7 §3). `RC4-128` without integrity is the lab's deliberately insecure combination.
@@ -523,6 +532,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-10 — No MD5 or SHA-1 for security purposes
 
 - **Classification:** Kingdom K3 Security Features · STRIDE T, S · CWE-328, CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P1 — MD5/SHA-1 grep-able, ASVS L1
 - **Course:**
   - "MD5 and SHA1 are NOT secure!" Java keeps them only for backward compatibility (L07 s.10-11).
   - Recommended: `SHA-256`, `SHA-512`, `SHA3-256`, `SHA3-512` (`MessageDigest.getInstance("SHA3-256")`).
@@ -559,6 +569,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-11 — RSA encryption uses OAEP; bulk data uses hybrid encryption
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-780, CWE-327 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P1 — PKCS#1 v1.5 encryption grep-able, ASVS L1
 - **Course:**
   - `RSA/ECB/OAEPPadding` (PKCS #1 v2): "It's recommended to use OAEPPadding for security reasons". `RSA/ECB/PKCS1Padding` (v1.5) and a bare `"RSA"` (which defaults to it) are not recommended (L07 s.27, s.29 notes). Lab 7 §2.3.8: OAEP "guarantees usage of a secure RSA padding scheme".
   - For **signatures**, PKCS#1 v1.5 "is fine" (L07 s.29).
@@ -605,6 +616,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-12 — Adequate key lengths and algorithm parameters
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-326 · OWASP A02:2021 · a *bug*; a *flaw* if users or config can choose weak options.
+- **Tier:** P2 — key sizes ASVS L2 (128-bit security)
 - **Course:**
   - "Using short key lengths" is the first K3 example (L07 s.7).
   - AES keys are 128/192/256; `KeyGenerator` accepts only these (L07 s.14-15). RSA 2048 is the default and is used in the examples, 4096 in the elaborate example (L07 s.26, keytool `-keysize`).
@@ -642,6 +654,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-13 — Keys derived properly; no password or string used directly as a key; one key per purpose
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-916, CWE-326, CWE-760 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P2 — KDF correctness needs parameter review
 - **Course:**
   - A key built from `"InputDataForKey!"` "is much weaker than the one that is randomly generated and … could easily be broken with a dictionary-based attack". Key data based on passwords or user input must be "long and random enough" (L07 s.16).
   - Lab 7 uses the raw password bytes as the HMAC key (`new SecretKeySpec(password, macAlgorithm)`). `[added]` Use a KDF instead.
@@ -700,6 +713,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-14 — Receiver enforces algorithm and integrity policy (no downgrade via untrusted metadata)
 
 - **Classification:** Kingdom K1 Input Validation (untrusted metadata) / K3 Security Features · STRIDE T, I · CWE-757, CWE-347 · OWASP A02:2021 · typically a *flaw* (the message, not the receiver, decides).
+- **Tier:** P2 — metadata downgrade needs protocol understanding
 - **Course:**
   - Version-downgrade attacks (NTLM→LM, TLS 1.2→SSL 3.0 POODLE, 4G→GSM) violate Fail Securely (L06 s.14).
   - L06 code-review question: is there "any negotiation that an attacker can influence, such as an algorithm or 'integrity: none' chosen from an untrusted header?" Container headers are untrusted input (L06 s.29).
@@ -735,6 +749,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-15 — Signatures and MACs verified against trusted keys; sender authenticity and freshness
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, T, R · CWE-347, CWE-295, CWE-294 · OWASP A02:2021, A08:2021 · typically a *flaw*.
+- **Tier:** P2 — trust anchors and freshness need design view
 - **Course:**
   - In Lab 7 the verification certificate is taken **from the message header** with no chain or trust check, so an attacker re-signs with their own key `[added observation]`.
   - Lab 7 final remarks: self-signed certificates must be replaced by CA-issued ones, so the sender encrypts to the real recipient and the recipient learns the true sender.
@@ -777,6 +792,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-16 — Constant-time comparison of MACs, tags and digests in verification code
 
 - **Classification:** Kingdom K4 Time and State (timing, as classified by the course) · STRIDE S, T · CWE-208 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P3 — timing side channel, ASVS L3
 - **Course:**
   - L03 s.21-22 Exercise 2: an early-exit comparison makes the duration depend on the number of correct characters. That allows left-to-right recovery "much faster than a brute force attack". It is hard over the Internet but "locally or within a LAN is often possible". Fix: always compare all characters.
   - Lab 7 compares MACs with `Arrays.equals(computedMAC, expectedMAC)`; use `MessageDigest.isEqual` instead `[added observation]`.
@@ -806,6 +822,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-17 — Sensitive data at rest encrypted in the application, keys stored apart from the data
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I · CWE-311, CWE-312 · OWASP A02:2021, A04:2021 · typically a *flaw* (missing control).
+- **Tier:** P2 — at-rest encryption design, data classification
 - **Course:**
   - Credit cards and health data cannot be hashed; they must be encrypted (L04 App s.9-11).
   - DBMS encryption protects DB files on a compromised DB server "but not against SQL injection", because the DBMS decrypts on the fly. So **encrypt in the web application** before data reaches the DBMS, with the key known only to the components that need it.
@@ -860,6 +877,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-18 — Keys stored with least privilege, separated by purpose, and rotatable
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, T · CWE-320, CWE-732, CWE-522 · OWASP A02:2021 · typically a *flaw*.
+- **Tier:** P2 — key storage and rotation; HSM part P3
 - **Course:**
   - L04 App s.10: key-storage trade-offs (startup entry, file with minimal permissions, HSM).
   - Lab 9: run the application under its own user id so that only it can read the key file.
@@ -909,6 +927,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-19 — Non-password secrets and tokens stored as hashes, not in plaintext
 
 - **Classification:** Kingdom K3 Security Features · STRIDE I, S · CWE-312, CWE-522 · OWASP A02:2021 · typically a *flaw*.
+- **Tier:** P2 — token-at-rest hashing needs data model
 - **Course:**
   - Store passwords only as hashes: a state-of-the-art hash, salt ≥ 64 bits, many rounds (L04 App s.6-8; that part belongs to AUTHN).
   - `[derived]` The same threat model applies to other bearer secrets the server only needs to *verify*: DB disclosure through SQLi, a malicious admin or backups (L04 App s.7). Examples: API keys, reset and verification tokens, remember-me and refresh tokens, recovery codes.
@@ -945,6 +964,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-20 — Crypto APIs used correctly: finalization, tag handling, uniform errors
 
 - **Classification:** Kingdom K2 API Abuse · STRIDE T, I · CWE-325, CWE-252, CWE-203, CWE-209 · OWASP A02:2021 · typically a *bug*.
+- **Tier:** P2 — API misuse, padding oracles need expertise
 - **Course:**
   - "The final step always must be a call of `doFinal`" (L07 s.19-24). It pads, removes padding, computes and appends the GCM/CCM tag and flushes buffered bytes. Stream ciphers still need `doFinal`.
   - `update` returns a new array each call: store or append every output (L07 s.19-20; Lab 7 pitfall).
@@ -990,6 +1010,7 @@ The course files crypto mistakes under Kingdom 3 *Security Features* and names t
 ### CRYPTO-21 — No home-made crypto or deprecated crypto libraries; crypto agility possible
 
 - **Classification:** Kingdom K3 Security Features (don't invent security functions) / K6 Code Quality (deprecated code) · STRIDE I, T · CWE-327, CWE-1240, CWE-477, CWE-1104 · OWASP A02:2021, A06:2021 · a *flaw* for home-made designs, a *bug* for deprecated API use.
+- **Tier:** P2 — home-made crypto quick; agility part P3
 - **Course:**
   - "You shouldn't invent your own security functions … especially cryptography: you'll most likely fail" (L03 s.12).
   - "Don't invent or implement your own cryptographic algorithms or secure communication protocols!" (L07 s.53).

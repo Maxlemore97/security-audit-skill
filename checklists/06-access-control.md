@@ -27,6 +27,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-01 — Object-level authorization on every object identifier (IDOR/BOLA)
 
 - **Classification:** Kingdom K3 Security Features (incomplete access control) and K7 Encapsulation ("one user ... cannot access the data of another") · STRIDE I, T, E · CWE-639, CWE-284, CWE-863 · OWASP A01:2021, API1:2023 · typically a *bug*; a *flaw* if there is no ownership model at all.
+- **Tier:** P1 — IDOR/BOLA; API1, CWE #24
 - **Course:** Definition, testing and fix in L04 P3 s.8–15. The fix is to check authorization *"with every single request for the function AND the objects in the parameters"*: a seller may use "change price" **and** must own the product. Other course cases:
   - Flask `/invoice/<id>` with a parameterized query but no ownership check [P3 s.44 notes].
   - GlockenEmil `pid=2` [P3 s.12–14].
@@ -81,6 +82,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-02 — Function-level authorization on every privileged route and method
 
 - **Classification:** Kingdom K3 Security Features · STRIDE E · CWE-862, CWE-285 · OWASP A01:2021, API5:2023 · *bug*, or a *flaw* when there is no central mechanism.
+- **Tier:** P1 — missing authorization; CWE-862 #4
 - **Course:**
   - Broken function-level access control means calling `/admin/vieworders`, `/admin/showtransactions` or POST "create merchant" without the right role. It applies to **all request types** [L04 P3 s.3–7].
   - The fix is to authorize *"with every single request"* [P3 s.15].
@@ -128,6 +130,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-03 — Deny by default for unmatched routes and new endpoints
 
 - **Classification:** Kingdom K3 · STRIDE E · CWE-862, CWE-276 · OWASP A01:2021 · typically a *flaw* (insecure default configuration).
+- **Tier:** P1 — no deny-by-default, config grep
 - **Course:**
   - `.anyRequest().denyAll()`: *"All requests that didn't match so far are denied (secure default behavior, in case something was forgotten above)"* [L08 v04; L09 s.35–37].
   - Secure by Default [L06 S06-20]. Fail Securely [L06 S06-12].
@@ -162,6 +165,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-04 — Server-side enforcement, not hidden UI elements or client-side checks
 
 - **Classification:** Kingdom K3 / K7 · STRIDE E · CWE-602, CWE-862 · OWASP A01:2021 · *bug* (or a *flaw* if the design relies on the UI).
+- **Tier:** P1 — UI-only enforcement; ASVS 8.3.1 L1
 - **Course:**
   - Exam-style question: *"We have prevented that users with role MARKETING are getting the buttons — but maybe they can still delete a purchase by manually submitting the corresponding request?"* → **"Yes, of course"**, via `POST /admin/deletepurchase/1` [L08 v04].
   - Lab 9 Task 1.1: *"not including the corresponding Delete Product buttons ... is of course not enough as this can easily be circumvented by submitting the desired POST request manually"*.
@@ -188,6 +192,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-05 — Rule order, pattern specificity and HTTP-method matching
 
 - **Classification:** Kingdom K2 API Abuse (wrong assumptions about framework matcher semantics) / K3 · STRIDE E · CWE-863, CWE-284 · OWASP A01:2021 · *bug*.
+- **Tier:** P2 — matcher semantics need framework knowledge
 - **Course:**
   - Spring rules are evaluated **top to bottom and the first match wins**. *"The order is critical ... otherwise access to /admin/deletepurchase/1 would still be possible with role MARKETING"* [L08 v04]. Lab 9: *"Be careful to insert this rule at the right position"*.
   - `/admin/*` covers one segment; `/admin/**` covers any depth [L08].
@@ -227,6 +232,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-06 — Collection, search, export and aggregate queries scoped to the principal
 
 - **Classification:** Kingdom K3 / K7 · STRIDE I · CWE-639, CWE-285 · OWASP A01:2021, API1:2023 · *bug*.
+- **Tier:** P1 — unscoped list/export queries, common
 - **Course:**
   - This is object-level access control applied to many objects at once [L04 P3 s.8–15].
   - Business statistics visible to customers rated medium [L06 S06-6].
@@ -256,6 +262,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-07 — Mass assignment and over-posting of server-controlled fields
 
 - **Classification:** Kingdom K1 Input Validation and Representation (unrestricted binding) / K3 · STRIDE T, E · CWE-915, CWE-472 · OWASP API3:2023 (BOPLA), A01:2021 / A04:2021 · *bug* (a *flaw* if entities are the API contract by design).
+- **Tier:** P1 — mass assignment grep-able; API3
 - **Course:**
   - Lab 1.2 SCHOGGI mass assignment: an extra role or admin field in the profile update made `alice` an admin. The fix is to *"only process data the current user is allowed to change"*.
   - Lab 9: `Product` exposes `setProductID`, so `POST /rest/admin/products {"productID":2,...}` makes `save()` merge and overwrite another user's product. Only the **DB user without UPDATE right** blocked it [L09 extract].
@@ -300,6 +307,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-08 — Identity, role and acting user taken from a trusted server-side source
 
 - **Classification:** Kingdom K7 Encapsulation (hidden form fields) / K2 wrong security assumptions · STRIDE S, E · CWE-639, CWE-642, CWE-472, CWE-807 · OWASP A01:2021 · typically a *flaw*.
+- **Tier:** P1 — acting user from request params
 - **Course:**
   - *"Don't use hidden fields in web forms to store important session information (such as the authorization of the user)"*; *"session state information should only be maintained on the server"* [L03 s.18].
   - The current user always comes from the security context, never from request data [L09 / Lab 9 `UtilityService`].
@@ -333,6 +341,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-09 — Alternate entry paths reach the same protected operation
 
 - **Classification:** Kingdom K3 (inconsistent access control) · STRIDE E · CWE-288, CWE-424, CWE-862 · OWASP A01:2021 · *bug*, or a *flaw* when modules share services without a shared policy.
+- **Tier:** P2 — needs complete entry-point inventory
 - **Course:**
   - Lab 9 Task 2.1: validation added in the wrapper `/public/login-check`, but Spring's own `POST /public/login` stayed reachable. The lesson is *"importance of understanding the underlying framework"*. A control must be enforced on every path that reaches the operation.
   - Marketplace v07 shares `Marketplace-common` services between the SSR and REST modules, and *"the REST API should provide ... the same security level"* [L09 s.7].
@@ -364,6 +373,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-10 — Method-level authorization activated and consistent
 
 - **Classification:** Kingdom K2 API Abuse (annotations silently inert) / K3 · STRIDE E · CWE-862 · OWASP A01:2021 · *bug*.
+- **Tier:** P2 — inert annotations, framework knowledge
 - **Course:**
   - `@EnableMethodSecurity` + `@PreAuthorize("hasRole('SALES')")` on `deletePurchase`. In v04 the annotation was **commented out**; v05 activated it together with the URL rule [L08].
   - URL-level rules are centralized and applied early. Method-level rules are fine-grained (can use parameters) and *"also work for internal forwards or background jobs"*. *"They can also be combined ... for defense in depth"* [L08 v05].
@@ -394,6 +404,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-11 — Vertical privilege escalation through role, permission and account management
 
 - **Classification:** Kingdom K3 · STRIDE E · CWE-269, CWE-266, CWE-863 · OWASP A01:2021 · *bug* or *flaw*.
+- **Tier:** P1 — role-management escalation, high impact
 - **Course:**
   - Elevation of privilege = *"Attacker gets more privileges than he is entitled to"*, e.g. *"circumventing poor access control"* [L10 slides 31–32].
   - New users get *minimal rights by default* [L06 S06-20].
@@ -426,6 +437,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-12 — Multi-tenant isolation [added]
 
 - **Classification:** Kingdom K7 Encapsulation · STRIDE I, T · CWE-639, CWE-668 · OWASP A01:2021, API1:2023 · typically a *flaw*.
+- **Tier:** P2 — tenant isolation; ASVS 8.4.1 L2
 - **Course:** not taught as a separate topic. It extends object-level access control [L04 P3 s.8–15] and Encapsulation (strict boundaries between users and data) [L03 s.18] to organisations or tenants.
 - **Applies when:** the data model has `tenant_id`, `org_id`, `account_id`, `workspace_id`, a schema per tenant, or a database per tenant.
 - **Look for:**
@@ -453,6 +465,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-13 — No trust based on network location, hostnames or spoofable headers
 
 - **Classification:** Kingdom K2 API Abuse, *wrong security assumptions* · STRIDE S, E · CWE-350, CWE-290, CWE-291, CWE-807 · OWASP A01:2021 / A07:2021 · typically a *flaw*.
+- **Tier:** P2 — proxy trust configuration knowledge
 - **Course:**
   - Reverse-DNS allow-list (`alice.zhaw.ch`): *"DNS is (usually) not secure"*. Java `getHostName`, C `gethostbyaddr` [L03 s.11].
   - Defense in depth: internal servers still need protection; *"a «trusted» internal network"* is a bad assumption [L06 S06-8/9].
@@ -483,6 +496,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-14 — Admin, debug and management interfaces not exposed without authorization
 
 - **Classification:** Kingdom K7 Encapsulation (leftover debug code) / K* Environment · STRIDE E, I · CWE-489, CWE-215, CWE-306, CWE-749 · OWASP A01:2021 / A05:2021 · *bug* (configuration).
+- **Tier:** P1 — exposed admin/actuator endpoints, frequently exploited
 - **Course:**
   - Remove sample and admin apps (Tomcat `manager`, `host-manager`, `examples`) and default accounts (`tomcat-users.xml` `admin/password`) [L04 App s.13–16].
   - Lab 8 Ch5: the writable Tomcat `examples` context executed a JSP web shell.
@@ -517,6 +531,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-15 — Authorization decisions fail closed
 
 - **Classification:** Kingdom K5 Error Handling / K2 unchecked return values · STRIDE E · CWE-636, CWE-280, CWE-252, CWE-755 · OWASP A01:2021 · *bug*.
+- **Tier:** P2 — fail-open paths need exception tracing
 - **Course:**
   - Fail Securely: `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }` grants admin on any error [L06 S06-12].
   - Exam Q3: *"if the authz check or a backend service errors, deny"*.
@@ -546,6 +561,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-16 — Least-privilege database accounts as second line of defense
 
 - **Classification:** Kingdom K3 Security Features / K* Environment · STRIDE E, T · CWE-250, CWE-272 · OWASP A05:2021 / A01:2021 · typically a *flaw* (configuration or design). OS process and file privileges are FILE-11.
+- **Tier:** P3 — least-privilege DB is defense in depth
 - **Course:**
   - Marketplace DB user `marketplace` gets `GRANT SELECT ON marketplace.*` and `INSERT, DELETE` on `Product`/`Purchase` only: *"only the necessary rights ... (principle of least privilege)"* [L08 'Data Model (2)'].
   - In Lab 9, the missing `UPDATE` grant is what stopped the `productID` over-posting overwrite [L09 extract].
@@ -573,6 +589,7 @@ The course defines broken access control as *"all vulnerabilities that allow an 
 ### AUTHZ-17 — Separation of privileges for high-value actions
 
 - **Classification:** Kingdom K3 · STRIDE E, R · CWE-654, CWE-284 · OWASP A04:2021 · typically a *flaw*.
+- **Tier:** P3 — four-eyes; ASVS 2.3.5 L3
 - **Course:**
   - Separation of Privileges (four-eyes) means *"a single user"* must not *"carry out and conceal"* an action. E-banking transfers ≥ 10'000 CHF are checked by a manager before execution, which *"can usually easily be integrated into the application code"* [L06 S06-17..19].
   - Exam Q3: dual control for high-value trades.

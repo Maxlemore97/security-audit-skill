@@ -17,6 +17,8 @@ HOW TO WRITE / EXTEND A CHECKLIST MODULE
   (em dash, en dash or hyphen accepted). Keep titles short; they appear in the coverage matrix.
 - Write language-agnostic first; put language/framework specifics in the "Language hints" bullet
   and in reference/languages/*.md.
+- Every check needs a `- **Tier:** P1|P2|P3` bullet right after Classification; the audit depth
+  chosen at invocation runs only checks up to that tier.
 - Mark content that goes beyond what the SWS1 course taught with [added]. Course content wins
   when they conflict.
 - Project-specific extra modules can live in <project>/.security-audit/checks/*.md (same format).
@@ -40,6 +42,7 @@ Numbered, concrete procedure an auditor agent follows for this module in an unkn
 ### XMPL-01 — Short title of the check
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, I · CWE-89 · OWASP A03:2021 · typically a *bug* (or *flaw* if the control is missing by design)
+- **Tier:** P1|P2|P3 — one-line reason. P1 = frequently exploited, high impact, quick to find in code (~ASVS L1, runs at depth `basis`); P2 = normal professional review, needs data-flow/config/business-logic work (~ASVS L2, depth `standard`); P3 = defense in depth, hardening, rare or expensive attacks (~ASVS L3, only depth `gruendlich`). Required (lint).
 - **Course:** where and how the course covers it (lecture/slide/lab), incl. course-specific lessons.
 - **Applies when:** condition (e.g. "project talks to a SQL database").
 - **Look for:**

@@ -74,6 +74,7 @@ is for the remediation and regression tests.
 ### MEM-01 — Bounds check before every buffer write (stack and heap write overflow)
 
 - **Classification:** Kingdom K1 Input Validation and Representation [L05/s4] · STRIDE T, E, D · CWE-787, CWE-121, CWE-122, CWE-120 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*. It is a *flaw* if an input channel has no length limit in its design at all.
+- **Tier:** P1 — out-of-bounds write, Top 25 #5
 - **Course:**
   - The `strcpy(shortBuf, longBuf)` example [L05/s11] is a bug but not a vulnerability, because the data is fixed [L05/s13].
   - The network `processData()` loop is a vulnerability [L05/s14]: it does `memcpy(buffer + position, tempBuffer, count); position += count;` into `char buffer[256]` without any check, so "it doesn't matter whether the user has entered 5 or 5000 bytes" (notes).
@@ -123,6 +124,7 @@ is for the remediation and regression tests.
 ### MEM-02 — Untrusted length fields and read overflows (Heartbleed)
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE I (D) · CWE-125, CWE-126, CWE-130, CWE-805 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P1 — read overflow, Top 25 #8
 - **Course:** Lab 6 §5 heartbeat server:
   - The server reads `unsigned short payloadLength = 256 * request[0] + request[1];` from the client and calls `send(csd, request, PAYLOAD_LENGTH_SIZE + payloadLength, 0)` without comparing it to the bytes actually received. This discloses adjacent heap memory; in the lab, that was earlier requests' session IDs, credentials and card data.
   - Heartbleed (CVE-2014-0160) was exploitable for over two years and leaked decrypted TLS data and sometimes the server's private key.
@@ -159,6 +161,7 @@ is for the remediation and regression tests.
 ### MEM-03 — Format string controlled by input
 
 - **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK category "Format String") · STRIDE I, T, D · CWE-134 · OWASP ASVS 4.0 V5.4.2 · typically a *bug*
+- **Tier:** P1 — format string, grep-able, high impact
 - **Course:** Lab 6 §6 login:
   - The vulnerable call is `printf(username)`. "The only mistake done by the programmer is that `printf(username)` is used instead of `printf("%s", username)`."
   - `printf` reads one argument per format tag whether or not one was passed. In the lab this discloses all stored usernames/passwords, the saved `rbp` and the **stack canary**, a building block for defeating the protections.
@@ -188,6 +191,7 @@ is for the remediation and regression tests.
 ### MEM-04 — Dangerous functions banned or replaced
 
 - **Classification:** Kingdom K2 API Abuse [L05/s21; L03/s10] · STRIDE T, E, D · CWE-242, CWE-676, CWE-120 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P1 — banned functions grep-able; CWE-120 new
 - **Course:**
   - "Some functions or methods simply can't be used in a secure fashion and should therefore not be used at all (e.g., gets in C)" [L03/s10].
   - `gets` receives only the start of the buffer and no length [L05/s21].
@@ -225,6 +229,7 @@ is for the remediation and regression tests.
 ### MEM-05 — Adjacent-variable and data-only overwrites of security-relevant state
 
 - **Classification:** Kingdom K1 Input Validation and Representation · STRIDE T, E · CWE-787, CWE-121, CWE-122 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P2 — data-only overwrites need layout reasoning
 - **Course:**
   - Lab 6 §4 (secretfile): overflowing `message[]` reaches the adjacent `char *file` pointer, so the server opens a different file. No code injection or control-flow hijack is needed.
   - The canary does not detect this when the pointer sits between the buffer and the canary. gcc's reordering of locals under `-fstack-protector-all` breaks the lab exploit only "incidentally" and is not a fix (Lab 6 §4.2).
@@ -250,6 +255,7 @@ is for the remediation and regression tests.
 ### MEM-06 — Off-by-one errors and NUL termination
 
 - **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "String Termination Error") · STRIDE T, I, D · CWE-193, CWE-170 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P2 — off-by-one needs careful arithmetic review
 - **Course:**
   - Lab 6 §3, taught implicitly: entering exactly 12 characters into `char buff[12]` with `strcpy` still overflows by one. The appended `0x00` overwrites the first byte of the saved `rbp`, which later crashes the caller.
   - The same reason explains why gcc sets the least significant byte of the canary to `0x00`.
@@ -272,6 +278,7 @@ is for the remediation and regression tests.
 ### MEM-07 — Integer overflow, truncation and signedness in size calculations `[added]`
 
 - **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Integer Overflow") · STRIDE T, E, D · CWE-190, CWE-191, CWE-195, CWE-197, CWE-680, CWE-789 · OWASP ASVS 4.0 V5.4.3 · typically a *bug*
+- **Tier:** P2 — integer overflow, now on the cusp (#30)
 - **Course:** not taught (the course material explicitly excludes integer overflow, underflow, truncation and signedness). It is included because it is the most common way to defeat a bounds check that looks correct, and the course rule "check before every memcpy" [L05/s17] depends on the check itself being correct. Mention this provenance in findings.
 - **Applies when:** native code computes allocation sizes, offsets or lengths from input.
 - **Look for:**
@@ -295,6 +302,7 @@ is for the remediation and regression tests.
 ### MEM-08 — Use-after-free, double free and dangling pointers `[added]`
 
 - **Classification:** Kingdom K6 Code Quality (`[added]` mapping: original 7PK "Use After Free", "Double Free") · STRIDE T, E, D · CWE-416, CWE-415, CWE-825, CWE-562, CWE-590 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P2 — KEV #2, but needs lifetime tracing
 - **Course:** not taught (the course material explicitly excludes use-after-free and double free). The course anchor is K6 "carelessness: allocating resources without thinking about their release" [L03/s16].
 - **Applies when:** native code manages memory or object lifetimes by hand (C, C++ raw pointers, Obj-C MRC/CF, `unsafe` Rust, reference counting in C extensions).
 - **Look for:**
@@ -317,6 +325,7 @@ is for the remediation and regression tests.
 ### MEM-09 — Uninitialized memory: use and disclosure
 
 - **Classification:** Kingdom K6 Code Quality [L03/s17 notes] · STRIDE I, T, D · CWE-457, CWE-908, CWE-909, CWE-200 · OWASP ASVS 4.0 V5.4.1 · typically a *bug*
+- **Tier:** P2 — uninitialised use needs path analysis
 - **Course:**
   - Using a variable before initialization "may result in unpredictable behavior, which may have security consequences". Compilers often warn, "but warnings are easily ignored (which you **never should do**, warnings nearly always make sense!)" [L03/s17 notes].
   - K6 carelessness includes "using objects or variables without ensuring they are initialized" [L03/s16].
@@ -339,6 +348,7 @@ is for the remediation and regression tests.
 ### MEM-10 — Unchecked return values and NULL dereference
 
 - **Classification:** Kingdom K2 API Abuse for the unchecked return value [L03/s10]; Kingdom K6 Code Quality for the resulting null dereference [L03/s17 notes] · STRIDE D, T, E · CWE-252, CWE-690, CWE-476, CWE-273 · typically a *bug*
+- **Tier:** P2 — CWE-476 rose to #13; needs tracing
 - **Course:**
   - "Ignoring the return value of a function means that unexpected situations will be overlooked during runtime." The typical result is a null reference and a crash, i.e. availability problems [L03/s10].
   - A null dereference is "often a consecutive fault" of an unchecked return value [L03/s17 notes].
@@ -367,6 +377,7 @@ is for the remediation and regression tests.
 ### MEM-11 — Memory leaks, unbounded allocation and unreleased resources (availability)
 
 - **Classification:** Kingdom K6 Code Quality for leaks not tied to input size [L03/s17]; Kingdom K1 Input Validation and Representation when exhaustion comes from unlimited received data [Lab 2] · STRIDE D · CWE-401, CWE-772, CWE-775, CWE-400, CWE-770, CWE-789 · typically a *bug*
+- **Tier:** P2 — leaks and unbounded allocation (CWE-770)
 - **Course:**
   - Memory that is allocated but never freed causes exhaustion and eventually termination: availability [L03/s17]. Explicit: `malloc` without `free`. Implicit: filling a buffer until memory is used up.
   - Unreleased "file handlers, sockets,…" exhaust system resources [L03/s17].
@@ -390,6 +401,7 @@ is for the remediation and regression tests.
 ### MEM-12 — Clearing secrets from memory (insecure compiler optimization)
 
 - **Classification:** Kingdom K* Environment — insecure compiler optimization [L03/s19] · STRIDE I · CWE-14, CWE-226, CWE-244 · typically a *bug*
+- **Tier:** P3 — secret wiping, defence in depth
 - **Course:**
   - "The developer overwrites sensitive data in memory, but the compiler removes this write operation to optimize the code" [L03/s19] (vulncat `desc.semantic.cpp.insecure_compiler_optimization`).
   - Lab 6 §5 shows why secrets should not linger: Heartbleed returned freed memory that still held earlier requests' credentials.
@@ -409,6 +421,7 @@ is for the remediation and regression tests.
 ### MEM-13 — Native interop and `unsafe` boundaries
 
 - **Classification:** Kingdom K1 Input Validation and Representation (`[added]` mapping: original 7PK "Unsafe JNI") · STRIDE T, E, I, D · CWE-111, CWE-119, CWE-695 · OWASP ASVS 4.0 V5.4 · a *bug*, or a *flaw* when the design passes untrusted data into native code with no validation layer at all
+- **Tier:** P2 — FFI/unsafe boundaries need careful review
 - **Course:** Java/.NET bounds checks prevent overflows in application code, "but the underlying VM, usually written in C/C++, can itself contain exploitable overflows" ("this has happened") [L05/s10 + notes], so keep runtimes and native libraries patched. `[added]`: JNI and other native code inside managed applications bring the C risks back.
 - **Applies when:** a managed or memory-safe language calls native code, or Rust/Go/C# contains `unsafe` code.
 - **Look for:**
@@ -445,6 +458,7 @@ is for the remediation and regression tests.
 ### MEM-14 — Compiler, linker and OS hardening enabled (defense in depth)
 
 - **Classification:** Kingdom K* Environment · STRIDE E, T · CWE-693 (`[added]` mapping) · OWASP ASVS 4.0 V14.1.2 · a configuration weakness, not a vulnerability by itself. Usually a *flaw* in the build design, or a *bug* if one target misses flags that the others set.
+- **Tier:** P3 — hardening flags, defence in depth
 - **Course:**
   - Security control "Turn on compiler and OS security features (stack canaries, ASLR)" [L02/s13].
   - Flags taught: `-fstack-protector` [L05/s17 notes], `-fstack-protector-all` (protects all functions; Lab 6), `-fno-stack-protector` to disable [L05/s23], and `-D_FORTIFY_SOURCE=2`, which checks only "when the compiler can determine the buffer size" [L05/s17].
@@ -480,6 +494,7 @@ is for the remediation and regression tests.
 ### MEM-15 — Least privilege for native code that handles untrusted input
 
 - **Classification:** Kingdom K3 Security Features (`[added]` mapping: original 7PK "Least Privilege Violation"; course principle #4 Least Privilege [L06]) · STRIDE E · CWE-250, CWE-273 · typically a *flaw* (design or deployment)
+- **Tier:** P3 — sandboxing native code, defence in depth
 - **Course:**
   - Injected code "is run with the privileges of the exploited program", so programs should run with minimal privileges [L05/s16].
   - Do not run setuid root if it can be avoided; if you really must, "think especially hard about security" [L05/s31].
@@ -503,6 +518,7 @@ is for the remediation and regression tests.
 ### MEM-16 — Warnings, static analysis, sanitizers and fuzzing in the build and test process
 
 - **Classification:** Kingdom K6 Code Quality (process) · STRIDE n/a · CWE-710 (`[added]` mapping; no direct weakness) · typically a *flaw* (a missing SDL activity)
+- **Tier:** P3 — process maturity, no direct vulnerability
 - **Course:**
   - The second line of defense is automated software testing: "static code analysis tools / LLMs", and fuzzing ("submit many varied inputs … a crash ⇒ likely overflow") [L05/s17].
   - Never ignore warnings: "warnings nearly always make sense" [L03/s17 notes]. The `gets` warning is "a clear indication" to switch [L05/s22 notes].

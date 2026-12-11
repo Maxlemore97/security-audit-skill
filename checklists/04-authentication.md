@@ -39,6 +39,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-01 — Authentication enforced on every non-public endpoint
 
 - **Classification:** Kingdom K3 Security Features (incomplete/inconsistent access control) · STRIDE S, E · CWE-306, CWE-287 · OWASP A07:2021, API2:2023 · typically a *flaw* (no central deny-by-default design); a *bug* when one route was forgotten
+- **Tier:** P1 — missing authentication; CWE-306
 - **Course:**
   - L08 (v04): the new admin area "was available as intended, but unfortunately to every user" because of `anyRequest().permitAll()`.
     - Own per-handler checks are discouraged ("very easy to … forget to consistently check the access rights with every request").
@@ -105,6 +106,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-02 — Credential verification cannot be bypassed (fail-closed login logic)
 
 - **Classification:** Kingdom K3 Security Features / K5 Error Handling (fail-open) / K7 Encapsulation (client-side state) · STRIDE S, E · CWE-287, CWE-303, CWE-636, CWE-697 (CWE-89 / CWE-943 when injection is the vector) · OWASP A07:2021 · typically a *bug*
+- **Tier:** P1 — login bypass logic, high impact
 - **Course:**
   - L06 S06-12 Fail Securely: `boolean isAdmin = true; try { isAdmin = doAdminLogin(); } catch (Exception ex) { log.write(ex.toString()); }`. An exception during login grants admin rights.
   - L10 detailed login DFD: "omit the password parameter and the code fails into an insecure state".
@@ -174,6 +176,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-03 — Password storage uses a salted, adaptive (slow) hash
 
 - **Classification:** Kingdom K3 Security Features (password management, weak crypto) · STRIDE I (→ S) · CWE-256, CWE-257, CWE-759, CWE-760, CWE-916, CWE-328 · OWASP A02:2021, A07:2021 · a *flaw* (scheme choice) or *bug* (wrong use)
+- **Tier:** P1 — weak password hashing grep-able
 - **Course:**
   - L08 (v04), five options:
     1. Plaintext.
@@ -270,6 +273,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-04 — Online guessing protection: throttling, spraying resistance, no permanent lockout
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S (D for lockout abuse) · CWE-307, CWE-799, CWE-645 · OWASP A07:2021, API2:2023, API4:2023 · typically a *flaw* (control missing by design)
+- **Tier:** P1 — stuffing/spraying; ASVS 6.3.1 L1
 - **Course:**
   - L04 P2 s.4–8:
     - Unlimited attempts allow parallel online guessing (Burp Intruder cluster bomb, cookies removed so every attempt gets a fresh session).
@@ -358,6 +362,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-05 — No hard-coded, default or backdoor credentials
 
 - **Classification:** Kingdom K3 Security Features (password management: hard-coded / empty / in config) · STRIDE S, E · CWE-798, CWE-259, CWE-1392, CWE-1393, CWE-912 · OWASP A07:2021, A05:2021 · a *flaw* (backdoor, default account) or *bug*
+- **Tier:** P1 — default/backdoor credentials grep-able
 - **Course:**
   - L03 s.21 (Exercise 2): `private String correctPassword = "zhaw";` — a poor password "stored in plaintext within the code" (acknowledged as an issue).
   - L06 S06-20 Secure by Default: "No default passwords … force the user to set or change the password during initial configuration".
@@ -412,6 +417,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-06 — Password reset / account recovery is not a weaker side door
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, E · CWE-640, CWE-330, CWE-613, CWE-204 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Tier:** P1 — reset flaws lead to account takeover
 - **Course:**
   - L04 P2 s.9:
     - "username → two security questions → set new password" is rated poor (answers are guessable or researchable).
@@ -490,6 +496,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-07 — Controls cannot be bypassed via alternate authentication paths
 
 - **Classification:** Kingdom K3 Security Features (inconsistent controls) · STRIDE S, E · CWE-288, CWE-424 · OWASP A07:2021 · a *flaw* (parallel paths) or *bug*
+- **Tier:** P2 — needs mapping of auth paths
 - **Course:**
   - Lab 9 Task 2.1:
     - Login validation was added in a wrapper `POST /public/login-check` that forwards to `/public/login`.
@@ -538,6 +545,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-08 — Identity is not derived from spoofable client-controlled data
 
 - **Classification:** Kingdom K2 API Abuse (wrong security assumptions) / K7 Encapsulation (hidden fields) · STRIDE S · CWE-290, CWE-350, CWE-565, CWE-642, CWE-807 · OWASP A07:2021, A04:2021 · typically a *flaw*
+- **Tier:** P1 — spoofable identity headers, full bypass
 - **Course:**
   - L03 s.11 K2: a reverse-DNS host-name allow-list (`getHostName`, `gethostbyaddr`) — "DNS is (usually) not secure".
   - L03 s.18 K7: an authorization level kept in a hidden field and modified by the attacker — "session state information should only be maintained on the server".
@@ -585,6 +593,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-09 — No username enumeration (messages, status codes, timing, side flows)
 
 - **Classification:** Kingdom K5 Error Handling (information leakage) / K4 Time and State (timing) · STRIDE I · CWE-204, CWE-203, CWE-208 · OWASP A07:2021 · typically a *bug* (a *flaw* when designed in)
+- **Tier:** P3 — enumeration is ASVS 6.3.8 L3
 - **Course:**
   - L04 P2 s.4: login behaves differently for existing and non-existing usernames — "not only content, but also response time". Registration says "name already taken".
   - L04 P2 s.7: Intruder outliers in status code or length. Example: both cases return 302, but to `/` vs `/public/login?error=true` (23 bytes difference).
@@ -640,6 +649,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-10 — Password change and sensitive account changes require re-authentication
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, E, T · CWE-620, CWE-306, CWE-640 · OWASP A07:2021, A04:2021 · typically a *flaw* (design)
+- **Tier:** P2 — re-auth design; password part is L1
 - **Course:**
   - Lab 9 Task 1.3:
     - "Account Settings" asked only for the new password — insecure design (a hijacked session or unlocked computer → permanent takeover).
@@ -686,6 +696,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-11 — Password policy enforced server-side
 
 - **Classification:** Kingdom K3 Security Features (weak passwords) · STRIDE S · CWE-521, CWE-1391 · OWASP A07:2021 · typically a *flaw*
+- **Tier:** P2 — policy quality, lower direct impact
 - **Course:**
   - L04 P2 s.8: e.g. ≥10 characters with ≥1 capital letter, digit and special character, checked against a list of "the most common 1'000'000 passwords" (qwertz, 123456, password).
   - L09 s.25 notes: real systems use a minimum of ~12 + complexity on registration and password change. The Marketplace's 4 is demo-only; Lab 9 calls min 4 "not reasonable in practice".
@@ -738,6 +749,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-12 — Credentials only via POST over HTTPS; suitable login mechanism and logout
 
 - **Classification:** Kingdom K3 Security Features (insecure transport/usage) · STRIDE I, S · CWE-319, CWE-523, CWE-598 · OWASP A02:2021, A07:2021 · a *flaw* or *bug*
+- **Tier:** P2 — transport/mechanism config review
 - **Course:**
   - L08 (v04), HTTP BASIC (`.httpBasic(withDefaults())`):
     - 401 → `Authorization: Basic YWxpY2U6cmFiYml0` is sent with every request;
@@ -794,6 +806,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-13 — Service-to-service, API-key and webhook authentication
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S, T · CWE-306, CWE-345, CWE-347, CWE-294, CWE-798 · OWASP A07:2021, A08:2021, API2:2023 · typically a *flaw*
+- **Tier:** P1 — unauthenticated service/webhook endpoints, common
 - **Course:**
   - L10:
     - "all servers can reach the DB, so the DB must authenticate the web app";
@@ -860,6 +873,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-14 — Secrets compared in constant time (no timing side channel)
 
 - **Classification:** Kingdom K4 Time and State (timing issue) · STRIDE I (→ S) · CWE-208, CWE-385 · OWASP A07:2021, A02:2021 · typically a *bug*
+- **Tier:** P3 — remote timing attacks hard to exploit
 - **Course:**
   - L03 s.21–22 Exercise 2:
     - `checkPassword` checks the length first, then returns at the first wrong character.
@@ -898,6 +912,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-15 — Multi-factor authentication for high-value accounts and actions
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-308, CWE-287, CWE-307 (OTP brute force) · OWASP A07:2021 · typically a *flaw* (requirement gap) or *bug* (MFA bypass)
+- **Tier:** P2 — MFA state machine; ASVS 6.3.3 L2
 - **Course:**
   - L02 s.12: requirement "Strong user authentication must be used" → control "two-factor authentication using a password combined with a biometric fingerprint".
   - L10:
@@ -962,6 +977,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-16 — Passwords and hashes never flow back to clients or into logs
 
 - **Classification:** Kingdom K5 Error Handling / K7 Encapsulation · STRIDE I · CWE-200, CWE-213, CWE-522, CWE-532 · OWASP A02:2021, API3:2023 · typically a *bug*
+- **Tier:** P1 — hashes in API responses, grep-able
 - **Course:**
   - L04 App s.8: indicators of plaintext storage are a recovery mail with the original password and a change form with the old password pre-filled — "The password should NEVER flow from server to client".
   - Lab 5.4: a user API returned (unsalted) password hashes, cracked with John → fix with minimal DTOs, never password or hash.
@@ -1000,6 +1016,7 @@ unlimited attempts are typically the weakest link and should be fixed first [L06
 ### AUTHN-17 — Federated login (OAuth 2.0 / OIDC / SAML) validated correctly [added]
 
 - **Classification:** Kingdom K3 Security Features · STRIDE S · CWE-287, CWE-347, CWE-352 (login CSRF), CWE-601 · OWASP A07:2021 · a *bug* (custom glue) or *flaw* (identity mapping)
+- **Tier:** P2 — protocol knowledge, custom glue code
 - **Course:** L09 s.23 notes name a separate authentication server issuing JWTs and **OAuth 2.0** as alternatives (also used for social logins with Facebook/Google). The protocol is not covered further, so the checks below are [added]. JWT signature and claim mechanics are in SESS.
 - **Applies when:** the app is an OAuth2/OIDC client (social login, enterprise SSO) or a SAML service provider, or runs its own authorization server.
 - **Look for:**

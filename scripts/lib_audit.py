@@ -285,6 +285,31 @@ def similarity(a, b):
 
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
 _CHECK_RE = re.compile(r"^###\s+([A-Z][A-Z0-9]{1,7}-\d{2,3})\s+[\u2014\u2013-]+\s+(.+?)\s*$", re.M)
+_TIER_RE = re.compile(r"^-\s+\*\*Tier:\*\*\s*(P[123])\b", re.M)
+
+# Audit depth -> highest check tier that runs. P1 = frequently exploited, quick to find
+# (~ASVS L1); P2 = normal professional review (~L2); P3 = defense in depth, rare attacks (~L3).
+DEPTHS = {"basis": 1, "standard": 2, "gruendlich": 3}
+DEPTH_ALIASES = {"quick": "basis", "basic": "basis", "deep": "gruendlich", "gründlich": "gruendlich",
+                 "thorough": "gruendlich", "std": "standard"}
+
+
+def norm_depth(value):
+    v = str(value or "standard").strip().lower()
+    v = DEPTH_ALIASES.get(v, v)
+    if v not in DEPTHS:
+        raise ValueError("unknown depth %r (basis|standard|gruendlich)" % value)
+    return v
+
+
+def tier_num(tier):
+    return int(str(tier or "P2")[1:]) if re.match(r"^P[123]$", str(tier or "")) else 2
+
+
+def checks_in_depth(module, depth):
+    """Checks of a catalog module that run at the given depth."""
+    limit = DEPTHS[norm_depth(depth)]
+    return [c for c in module["checks"] if tier_num(c.get("tier")) <= limit]
 
 
 def parse_frontmatter(text):
@@ -311,7 +336,12 @@ def load_catalog(extra_dirs=None):
                 continue
             text = p.read_text(encoding="utf-8")
             meta, body = parse_frontmatter(text)
-            checks = [{"id": m.group(1), "title": m.group(2)} for m in _CHECK_RE.finditer(body)]
+            heads = list(_CHECK_RE.finditer(body))
+            checks = []
+            for i, m in enumerate(heads):
+                block = body[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(body)]
+                t = _TIER_RE.search(block)
+                checks.append({"id": m.group(1), "title": m.group(2), "tier": t.group(1) if t else None})
             modules.append({
                 "id": meta.get("id") or p.stem.upper(),
                 "title": meta.get("title") or p.stem,
