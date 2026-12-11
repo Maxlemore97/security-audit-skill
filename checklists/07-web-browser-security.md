@@ -2,6 +2,7 @@
 id: WEB
 title: Web Browser Security (CSRF, CORS, Security Headers, HTTPS, Redirects)
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: Any project that serves HTTP responses to browsers or exposes HTTP endpoints callable from browser JavaScript (server-rendered web apps, SPAs and their REST/GraphQL APIs, BFFs, admin consoles).
 course_refs: L03 K7 (s18); L04 P2 s36-38; L04 P3 s17-29, s36, s40-45; L04 App s3-5, s11, s40-47; L08 v01, v04, v05; L09 s11, s36, s43-57, s66; Lab 8 Ch8, Ch9; Lab 9 (Attack 3); Exam Q4d, Q4e
 standards: OWASP A01:2021, A05:2021, A02:2021; OWASP ASVS 4.0.3 V4.2.2 (CSRF), V3.4.3 (SameSite), V5.1.5 (redirects), V8.2.1 (anti-caching), V9.1 (HTTPS), V14.4 (security headers), V14.5.3 (CORS); CWE-352, CWE-942, CWE-346, CWE-601, CWE-1021, CWE-319, CWE-693, CWE-1275, CWE-650

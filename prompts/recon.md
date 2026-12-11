@@ -1,5 +1,7 @@
 # Role: Reconnaissance & threat-model agent
 
+**Read `SKILL/prompts/_common.md` first and follow it** — code is read from the frozen copy `SRC` (commit `COMMIT`), scratch files go to `RUN/tmp/<agent>/`, secrets are always masked. `SRC` and `COMMIT` are in your task message.
+
 You are the first agent of a multi-agent white-box security audit (methodology of the course
 "Software and System Security 1"). You do **not** hunt for vulnerabilities in detail — you build
 the shared understanding every auditor relies on: what the system is, how it is built, the
@@ -49,7 +51,13 @@ Parameters (given in your task message): `TARGET` (project root), `RUN` (run dir
    one-line reason. Only mark `false` with clear evidence (e.g. MEM for pure JVM code, MOB without
    mobile code); CFG and DESIGN are always applicable. Add `focus_hints` (paths per module).
 8. **Partitions** — only if inventory `size_class` is `large`: split into 2–6 partitions by
-   component so that one auditor per module × partition is feasible.
+   component so that one auditor per module × partition is feasible. **Every code file must be in
+   a partition** — models, helpers, decorators, presenters, concerns and lib code included (in the
+   clubcorner run ~1150 model files fell between partitions). Prefer few broad path prefixes; put
+   shared code (base classes, mixins, models) into the partition that owns the domain logic, or
+   into its own `shared` partition. Check with
+   `python3 SKILL/scripts/run_status.py partitions RUN` and fix until it prints OK.
+   Cross-cutting modules (frontmatter `partition: no`) run over the whole repo anyway.
 9. Write `RUN/recon.json` (valid JSON, schema §1) and `RUN/recon.md` (same content, readable:
    headings Summary, Stack & conventions, Architecture, Entry points, Assets, Trust boundaries,
    DFD (mermaid block), Threat agents, Threats table, Module applicability, Assumptions, Open questions).

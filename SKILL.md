@@ -29,11 +29,17 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
    continue and record the gap under limitations.
 7. Reports contain vulnerability details: tell the user they are confidential; suggest adding
    `security-audit/` to `.gitignore` if it is not ignored (ask before touching `.gitignore`).
+8. **One frozen state.** All agents read the snapshot `SRC` of commit `COMMIT` (Phase 0), never
+   the live `TARGET`, so the user can keep working in the repo during the run.
+9. **Secrets stay masked, nothing is dumped.** Agents pipe secret searches through
+   `scripts/mask.py` and never save git history, databases, `.env` or key files into the run
+   directory. Scratch files only in `RUN/tmp/<agent>/`; Phase 6 deletes them.
 
 ## Spawning agents (applies to every phase)
 - Use `subagent_type: "general-purpose"` (agents need Read/Grep/Glob/Bash and Write for their one output file).
 - Prompt = `Read <SKILL>/prompts/<role>.md and follow it exactly.` + a parameter block with absolute
-  paths (TARGET, RUN, SKILL, MODULE, CHECKLIST, LANG_PROFILES, …) + project NOTES if any.
+  paths (TARGET, SRC, COMMIT, RUN, SKILL, MODULE, CHECKLIST, LANG_PROFILES, …) + project NOTES if any.
+  Give every agent a unique name (e.g. `auditor-INJ-p2`); it uses `RUN/tmp/<name>/` for scratch files.
   Never paste checklist content into prompts — agents read the files themselves.
 - Launch independent agents **in one message** (parallel). Waves of at most 8 agents.
 - Agents usually run in the background (a `run_in_background: false` may be ignored): keep a list
@@ -54,10 +60,15 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
    `modules=` / `skip=` comma lists of module ids; `depth=deep` adds the attack-chain phase;
    `pdf` renders a PDF; `resume` continues the latest run directory; `context=<path>[,<path>]`
    adds read-only related repositories (infrastructure, platform) the agents may consult.
-2. `python3 <SKILL>/scripts/run_status.py init <TARGET> [--resume]` → JSON with RUN, previous run,
-   project config, gitignore state (exit code 0; `"gitignored": false` is information, not an error). If `<TARGET>/.security-audit/config.json` exists, read it
+2. `python3 <SKILL>/scripts/run_status.py init <TARGET> [--resume]` → JSON with RUN, SRC (frozen
+   copy of the audited commit, outside the repo), COMMIT, `dirty`, previous run, project config,
+   gitignore state (exit code 0; `"gitignored": false` is information, not an error).
+   If `dirty` is true, ask the user once: audit the last commit (default; uncommitted changes are
+   not part of the audit) or the working tree incl. uncommitted changes
+   (`run_status.py init <TARGET> --resume --snapshot worktree`).
+   If `<TARGET>/.security-audit/config.json` exists, read it
    (report language, classification, excludes, accepted risks, notes for agents).
-3. `python3 <SKILL>/scripts/inventory.py <TARGET> --out <RUN>/inventory.json [--exclude <glob> ...]`
+3. `python3 <SKILL>/scripts/inventory.py <SRC> --repo <TARGET> --commit <COMMIT> --out <RUN>/inventory.json --files-out <RUN>/files.json [--exclude <glob> ...]`
    (excludes from config). Tell the user in 3–4 lines: target, languages, size, run directory,
    expected number of agents, that it will take a while.
    With `resume`: run `run_status.py check <RUN>` and continue at the reported NEXT step.
@@ -67,7 +78,9 @@ Spawn the recon agent: role `prompts/recon.md`, parameters TARGET, RUN, SKILL, N
 PARTITION_HINT (the inventory size class). Then:
 - `python3 -m json.tool <RUN>/recon.json > /dev/null` must succeed; otherwise retry once.
 - `python3 <SKILL>/scripts/run_status.py modules <RUN>` → module list with applicability.
-  Apply `modules=`/`skip=`. If the recon marked a module not applicable but you see doubt
+  Apply `modules=`/`skip=`. If recon defined `partitions`, run `run_status.py partitions <RUN>`;
+  if it reports uncovered files, have the recon agent (SendMessage, or a new recon agent with the
+  list) add them before Phase 2. If the recon marked a module not applicable but you see doubt
   (e.g. some native code exists), keep it applicable. CFG and DESIGN always run.
 - Show the user a 4–6 line recon summary (stack, entry points, threats, modules to run).
 - If recon lists `suggested_context` repos that are not yet in CONTEXT, ask the user once whether
@@ -79,7 +92,13 @@ For each applicable module spawn an auditor (role `prompts/auditor.md`) with:
 `LANG_PROFILES` (absolute paths of `reference/languages/<lang>.md` for every language recon
 listed; `_generic.md` if none fits), `FOCUS` (recon focus_hints for the module), `NOTES`.
 - Large repos (recon `partitions` non-empty): one auditor per module × partition with
-  `PARTITION` paths and output file `RUN/raw/<MODULE>--<partition>.json`, ids `<MODULE>-<p>NN`.
+  `PARTITION` paths and output file `RUN/raw/<MODULE>--<partition>.json`, ids `<MODULE>-<p>NN` —
+  **only for modules with `"partitioned": true`** in `run_status.py modules`. Cross-cutting modules
+  (`"partitioned": false`: AUTHN, SESS, WEB, CRYPTO, RACE, ERR, CFG, DESIGN) get one auditor over
+  the whole repo.
+- **Before launching Phase 2**, tell the user the number of auditors (and the expected verifiers,
+  roughly one per module with findings). If more than 30 agents would start, ask whether to
+  continue, narrow the scope (`paths=`, `modules=`) or lower the depth.
 - `depth=deep`: tell auditors "deep mode: also review test helpers, scripts and infrastructure
   code in scope, and follow every data flow across service boundaries".
 After all waves: `run_status.py check <RUN>`. For modules with **missing** output re-spawn the
@@ -88,8 +107,11 @@ auditor the list of missing check ids and ask to complete the same file.
 
 ## Phase 3 — Adversarial verification (1 verifier per module with findings, parallel)
 For each `raw/<MODULE>.json` (or partition files) containing findings spawn a verifier
-(role `prompts/verifier.md`) with `MODULE`, `INPUT` (file path[s]), `TARGET`, `RUN`, `SKILL`,
-`LANG_PROFILES`. Output `RUN/raw/verify-<MODULE>.json`. Check with `run_status.py check`.
+(role `prompts/verifier.md`) with `MODULE`, `INPUT` (file path[s]), `TARGET`, `SRC`, `COMMIT`,
+`RUN`, `SKILL`, `LANG_PROFILES`. Output `RUN/raw/verify-<MODULE>.json`.
+More than ~25 findings in a module: split them into slices of ≤ 25 ids and run one verifier per
+slice (`IDS` = the slice, `OUTPUT` = `RUN/raw/verify-<MODULE>.json`, `verify-<MODULE>--2.json`, …);
+merge and check read all slices. Check with `run_status.py check`.
 
 `depth=deep` only — **attack-chain phase**: after verification, spawn one agent with this task:
 "Read RUN/recon.md and all RUN/raw/*.json. Build attack trees (course L10) for the 3–5 most
@@ -133,6 +155,9 @@ candidates.json by hand — then re-merge if needed and re-render. Repeat QA onc
 than a few issues.
 
 ## Phase 6 — Hand-over to the user
+First `python3 <SKILL>/scripts/run_status.py cleanup <RUN>` (deletes `RUN/tmp` and the snapshot).
+If it warns about possible data dumps, list them for the user; do not keep them silently.
+
 Reply (in the user's language) with:
 - overall risk + counts per risk level, trend vs. previous audit (new / persisting / resolved);
 - the top findings (id, risk, title, location), max 8;

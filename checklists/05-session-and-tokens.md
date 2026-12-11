@@ -2,6 +2,7 @@
 id: SESS
 title: Session Management & Authentication Tokens
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: The project keeps authenticated state between requests — server-side sessions with cookies, client-side signed session cookies, remember-me cookies, or bearer/JWT/opaque tokens issued to browsers, SPAs, mobile apps or API clients.
 course_refs: L01 s.26; L03 K3, K4, K7, K* (s.12, s.14, s.18, s.19); L04 P2 s.3, s.11-19, s.25, s.31; L04 P3 s.29, s.36, s.45; L06 S06-10, S06-12; L07 S07-12, S07-16; L08 (Marketplace v04-v05: session handling & cookies); L09 s.7, s.11, s.20-24, s.28-30, s.36, s.53-59, s.64, s.66 (Marketplace v07); L10 (R3 banking app); Lab 3.5; Lab 4.3-4.6; Lab 5.3; Lab 8 Ch1, Ch6, Ch7, Ch8; Lab 9; Exam Q4b, Q4e
 standards: OWASP A07:2021; OWASP ASVS 4.0 V3 (Session Management, incl. V3.5 token-based sessions); OWASP API2:2023; RFC 7519/RFC 8725 (JWT BCP); CWE-384, CWE-330, CWE-331, CWE-613, CWE-614, CWE-1004, CWE-1275, CWE-598, CWE-347, CWE-321, CWE-798, CWE-922

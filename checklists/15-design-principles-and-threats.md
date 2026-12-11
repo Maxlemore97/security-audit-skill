@@ -2,6 +2,7 @@
 id: DESIGN
 title: Security Design Principles, Threat Model and Design Flaws
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L01/s4-5, s24-29 (CIA, bug vs flaw, vulnerability, threat, risk; Planet Poker); L02/s9-16 (security requirements, threat modeling, security design/controls, code review finds ~50%); L03 K2 wrong security assumptions (s.11), K3, K7 (s.18); L04 P3 s.45 (logic flaws, negative quantities), App s.18-22; L06 S06-2..30 (the 10 Fundamental Security Principles); L07/Lab 7 (unauthenticated schemes, replay); L08/L09 (server-side prices, UI hiding is not access control, alternate-path bypass); L10 (5-step process, assets, DFD, trust boundaries, STRIDE per element, threat agents, attack trees, abuse cases, University Library, FunnyMoney); L11 (NIST 800-30, OWASP RR, risk treatment, black swans, 4-eyes example); Lab 1.2/1.3; Lab 2; Lab 5.3; Lab 8 Ch4/Ch7; Lab 9; Exam Q3, Q4b, Q5, Q6b
 standards: OWASP A04:2021 Insecure Design; OWASP API6:2023; OWASP ASVS V1 (Architecture); OWASP SAMM Threat Assessment; CWE-657; CWE-840; CWE-693

@@ -2,6 +2,7 @@
 id: CRYPTO
 title: Cryptography & Secure Communication
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: Any code that encrypts/decrypts, hashes or MACs for security, signs/verifies, generates security-relevant random values (keys, IVs, tokens), stores or loads key material, or opens/configures TLS connections (clients included) - in practice almost every networked project.
 course_refs: L01 s.26 (Planet Poker); L03 s.12 K3 (insecure randomness, weak encryption); L05 s.26-27; L06 s.8-9, s.12-14, s.20, s.23-29; L07 s.5-68 (JCA, JSSE, appendix); Lab 7 (SLCrypt); L04 App s.3-11, P3 s.39; L09 s.24 + Lab 9 Task 3 (AES-GCM card data); L10 FunnyMoney (T5, T12, R11-R14); Exam Q2e, Q4c, Q5
 standards: OWASP A02:2021 Cryptographic Failures; OWASP ASVS 4.0 V6 Stored Cryptography, V9 Communication; CWE-295, CWE-297, CWE-319, CWE-321, CWE-323, CWE-326, CWE-327, CWE-328, CWE-329, CWE-330, CWE-338, CWE-347, CWE-353, CWE-757, CWE-916

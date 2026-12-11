@@ -5,12 +5,20 @@
   python3 run_status.py check <run_dir>             validate outputs of every phase, coverage completeness, next step
   python3 run_status.py modules <run_dir>           list modules to audit (catalog x recon applicability) as JSON
   python3 run_status.py hints <run_dir>             collect "[for MODULE]" hints and established facts -> RUN/hints.json
+  python3 run_status.py partitions <run_dir>        every code file must belong to a recon partition (exit 1 if not)
+  python3 run_status.py cleanup <run_dir>           delete RUN/tmp and the source snapshot (end of the run)
+
+init options: --snapshot head|worktree|none (default head)
 
 Stdlib only.
 """
 import datetime as dt
+import fnmatch
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,7 +29,50 @@ def runs_root(target):
     return Path(target).resolve() / "security-audit"
 
 
-def cmd_init(target, resume=False):
+# Snapshots live outside the project: agents read a frozen copy, so a branch switch or staged
+# change by the user during a multi-hour run cannot mix states (clubcorner run, 2026-12).
+SNAP_ROOT = Path(tempfile.gettempdir()).resolve() / "security-audit-src"
+
+
+def _git(args, cwd):
+    try:
+        r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, timeout=300)
+        return r.returncode, r.stdout
+    except Exception:  # noqa: BLE001
+        return 1, b""
+
+
+def make_snapshot(target, run, mode):
+    """Copy the audited state out of the repo; returns (src_dir, commit, note)."""
+    target = Path(target).resolve()
+    code, out = _git(["rev-parse", "HEAD"], target)
+    if code != 0 or mode == "none":
+        return str(target), None, "no git repository - agents read the live tree" if code else "snapshot disabled"
+    commit = out.decode().strip()
+    dest = SNAP_ROOT / ("%s-%s-%s" % (target.name, run.name, commit[:12]))
+    marker = dest / ".security-audit-snapshot.json"
+    if marker.exists():
+        return str(dest), commit, "reused existing snapshot"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    if mode == "worktree":
+        code, out = _git(["ls-files", "-co", "--exclude-standard", "-z"], target)
+        for rel in filter(None, out.decode(errors="replace").split("\0")):
+            src = target / rel
+            if src.is_file() and not rel.startswith("security-audit/"):
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest / rel)
+        note = "working tree incl. uncommitted changes, based on %s" % commit[:12]
+    else:
+        arch = subprocess.run(["git", "archive", "--format=tar", commit], cwd=target, capture_output=True)
+        subprocess.run(["tar", "-x", "-C", str(dest)], input=arch.stdout, check=True)
+        note = "commit %s" % commit[:12]
+    marker.write_text(json.dumps({"target": str(target), "commit": commit, "mode": mode}), encoding="utf-8")
+    return str(dest), commit, note
+
+
+def cmd_init(target, resume=False, snapshot=None):
     root = runs_root(target)
     root.mkdir(parents=True, exist_ok=True)
     today = dt.date.today().isoformat()
@@ -37,11 +88,27 @@ def cmd_init(target, resume=False):
     (run / "raw").mkdir(parents=True, exist_ok=True)
     previous = [d for d in existing if d != run and (d / "findings.json").exists()]
     cfg = Path(target).resolve() / ".security-audit" / "config.json"
+    run_meta = load_json(run / "run.json", {}, warn=False) or {}
+    stale = snapshot and run_meta.get("snapshot") and snapshot != run_meta["snapshot"]
+    if stale or not run_meta.get("src") or not Path(run_meta["src"]).exists():
+        snapshot = snapshot or run_meta.get("snapshot") or "head"
+        if stale and SNAP_ROOT in Path(run_meta["src"]).resolve().parents and Path(run_meta["src"]).exists():
+            shutil.rmtree(run_meta["src"])
+        src, commit, note = make_snapshot(target, run, snapshot)
+        code, dirty = _git(["status", "--porcelain"], Path(target).resolve())
+        run_meta.update({"src": src, "commit": commit, "snapshot": snapshot, "snapshot_note": note,
+                         "dirty": bool(dirty.strip()) if code == 0 else None, "started": dt.datetime.now().isoformat(timespec="seconds")})
+        (run / "run.json").write_text(json.dumps(run_meta, indent=2), encoding="utf-8")
+    (run / "tmp").mkdir(exist_ok=True)
     gi = Path(target).resolve() / ".gitignore"
     ignored = gi.exists() and any(l.strip().rstrip("/") in ("security-audit", "/security-audit") for l in gi.read_text(errors="ignore").splitlines())
     print(json.dumps({
         "RUN": str(run),
         "TARGET": str(Path(target).resolve()),
+        "SRC": run_meta.get("src"),
+        "COMMIT": run_meta.get("commit"),
+        "snapshot": run_meta.get("snapshot_note"),
+        "dirty": run_meta.get("dirty"),
         "SKILL": str(SKILL_DIR),
         "previous_run": str(previous[-1]) if previous else None,
         "project_config": str(cfg) if cfg.exists() else None,
@@ -76,6 +143,7 @@ def modules_for(run):
         if m["id"].upper() in ("CFG", "DESIGN"):
             applicable = True
         out.append({"id": m["id"], "title": m["title"], "file": m["file"], "checks": len(m["checks"]),
+                    "partitioned": m.get("partitioned", True),
                     "applicable": applicable, "reason": (a or {}).get("reason", "")})
     return out, catalog
 
@@ -111,10 +179,14 @@ def cmd_check(run):
         cov = "-" if not raws else ("complete" if not miss else "missing %d" % len(miss))
         vstat = "-"
         if raws and nf:
-            vp = run / "raw" / ("verify-%s.json" % mid)
-            vstat = _valid(vp)
+            # big modules are verified in slices: verify-<MOD>.json, verify-<MOD>--2.json, ...
+            vps = [run / "raw" / ("verify-%s.json" % mid)] + sorted((run / "raw").glob("verify-%s--*.json" % mid))
+            vps = [p for p in vps if p.exists()]
+            vstat = ",".join(_valid(p) for p in vps) if vps else "missing"
             if vstat == "missing":
                 missing_verify.append(mid)
+            elif len(vps) > 1:
+                vstat = "%s (%d files)" % ("ok" if all(_valid(p) == "ok" for p in vps) else vstat, len(vps))
         if m["applicable"] and not raws:
             missing_audits.append(mid)
         if raws and miss:
@@ -183,13 +255,82 @@ def cmd_hints(run):
     return 0
 
 
+def _in_partition(path, part_paths):
+    for p in part_paths:
+        p = str(p).rstrip("/")
+        if any(ch in p for ch in "*?["):
+            if fnmatch.fnmatch(path, p) or fnmatch.fnmatch(path, p + "/*"):
+                return True
+        elif path == p or path.startswith(p + "/") or p in ("", "."):
+            return True
+    return False
+
+
+def cmd_partitions(run):
+    run = Path(run)
+    recon = load_json(run / "recon.json", {}) or {}
+    parts = as_list(recon.get("partitions"))
+    if not parts:
+        print("no partitions - every auditor covers the whole repository")
+        return 0
+    files = [f for f in as_list((load_json(run / "files.json", {}) or {}).get("files")) if f.get("code")]
+    if not files:
+        print("ERROR: RUN/files.json missing - run inventory.py with --files-out", file=sys.stderr)
+        return 1
+    uncovered = [f["path"] for f in files if not any(_in_partition(f["path"], as_list(p.get("paths"))) for p in parts)]
+    for p in parts:
+        n = sum(1 for f in files if _in_partition(f["path"], as_list(p.get("paths"))))
+        print("  %-20s %5d code files" % (p.get("name"), n))
+    if not uncovered:
+        print("OK: all %d code files are in a partition" % len(files))
+        return 0
+    by_dir = {}
+    for path in uncovered:
+        d = path.rsplit("/", 1)[0] if "/" in path else "."
+        by_dir[d] = by_dir.get(d, 0) + 1
+    print("UNCOVERED: %d of %d code files are in no partition - add them to recon.json partitions:" % (len(uncovered), len(files)))
+    for d, n in sorted(by_dir.items(), key=lambda kv: -kv[1])[:40]:
+        print("  %5d  %s/" % (n, d))
+    return 1
+
+
+def cmd_cleanup(run):
+    """Remove what the run produced only for itself: agent scratch files and the source copy."""
+    run = Path(run)
+    meta = load_json(run / "run.json", {}, warn=False) or {}
+    removed = []
+    if (run / "tmp").exists():
+        shutil.rmtree(run / "tmp")
+        removed.append(str(run / "tmp"))
+    src = Path(meta.get("src") or "")
+    # only ever delete inside our own snapshot root, never the project itself
+    if meta.get("src") and SNAP_ROOT in src.resolve().parents and src.exists():
+        shutil.rmtree(src)
+        removed.append(str(src))
+    print("removed: " + (", ".join(removed) or "nothing"))
+    stray = [p for p in run.rglob("*") if p.is_file() and p.suffix.lower() in (".sqlite", ".sqlite3", ".db", ".dump", ".bundle", ".pack")]
+    if stray:
+        print("WARNING: possible data dumps left in the run directory (check and delete by hand):")
+        for p in stray:
+            print("  " + str(p))
+        return 1
+    return 0
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
     cmd, arg = sys.argv[1], sys.argv[2]
     if cmd == "init":
-        return cmd_init(arg, "--resume" in sys.argv)
+        snap = None
+        if "--snapshot" in sys.argv:
+            snap = sys.argv[sys.argv.index("--snapshot") + 1]
+        return cmd_init(arg, "--resume" in sys.argv, snap)
+    if cmd == "partitions":
+        return cmd_partitions(arg)
+    if cmd == "cleanup":
+        return cmd_cleanup(arg)
     if cmd == "check":
         return cmd_check(arg)
     if cmd == "modules":

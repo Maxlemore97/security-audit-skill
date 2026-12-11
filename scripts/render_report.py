@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib_audit import (CONFIDENCES, LEVELS3, OWASP_BUSINESS, OWASP_LIKELIHOOD,  # noqa: E402
                        OWASP_TECHNICAL, SEV_RANK, SEVERITIES, SKILL_VERSION, as_list, compute_severity,
-                       cwe_url, dump_json, esc, load_catalog, load_json, md_escape_cell, md_to_html,
+                       cwe_url, dump_json, esc, load_catalog, load_json, mask_deep, md_escape_cell, md_to_html,
                        norm_path, primary_location, similarity, _RISK_MATRIX)
 
 # ---------------------------------------------------------------------------
@@ -1684,7 +1684,9 @@ def main():
     findings, dropped = apply_consolidation(cands, cons, warnings)
     rejected = as_list(cands.get("rejected")) + dropped
     id_map = assign_ids(findings)
-    findings = [drop_self_refs(remap_ids(f, id_map)) for f in findings]
+    # mask_deep is a safety net: agents must already mask secrets, but one plaintext key in a
+    # report that gets mailed around is one too many
+    findings = [mask_deep(drop_self_refs(remap_ids(f, id_map))) for f in findings]
     for key in ("executive_summary", "overall_risk_rationale", "key_recommendations", "limitations"):
         if cons.get(key):
             cons[key] = remap_ids(cons[key], id_map)
@@ -1713,15 +1715,15 @@ def main():
                 th.update(val.get(th.get("id"), {}))
         else:
             recon[k] = val
-    recon = remap_ids(recon, id_map)
+    recon = mask_deep(remap_ids(recon, id_map))
     cov = dict(cands.get("coverage") or {})
     for co in as_list(cons.get("coverage_overrides")):
         if co.get("check_id"):
             cov[co["check_id"]] = dict(cov.get(co["check_id"], {}), **co)
     cov = {k: remap_ids(v, id_map) for k, v in cov.items()}
     positives = as_list(cons["positives_replace"]) if "positives_replace" in cons else as_list(cands.get("positives")) + as_list(cons.get("positives"))
-    positives = remap_ids(positives, id_map)
-    rejected = remap_ids(rejected, id_map)
+    positives = mask_deep(remap_ids(positives, id_map))
+    rejected = mask_deep(remap_ids(rejected, id_map))
     coverage_modules = build_coverage(catalog, cov, recon, findings)
     git = inv.get("git") or {}
     meta = {
@@ -1743,7 +1745,7 @@ def main():
         oq = [q if isinstance(q, dict) else {"module": "", "question": q} for q in as_list(cons["open_questions"])]
     else:
         oq = as_list(cands.get("open_questions"))
-    oq = [remap_ids(q, id_map) for q in oq]
+    oq = [mask_deep(remap_ids(q, id_map)) for q in oq]
     validate_tasks(findings, plan, warnings)
     ctx = {
         "inventory": inv, "recon": recon, "findings": findings, "consolidation": cons, "comparison": comparison,

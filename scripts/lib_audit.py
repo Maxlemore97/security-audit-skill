@@ -317,6 +317,9 @@ def load_catalog(extra_dirs=None):
                 "title": meta.get("title") or p.stem,
                 "file": str(p),
                 "checks": checks,
+                # cross-cutting modules (auth, sessions, config ...) look at mechanisms that span the
+                # code base; slicing them by partition multiplied agents without finding more
+                "partitioned": meta.get("partition", "yes").split("#")[0].strip().lower() not in ("no", "false"),
             })
     return modules
 
@@ -418,3 +421,60 @@ def cwe_url(cwe):
 
 def md_escape_cell(value):
     return ("" if value is None else str(value)).replace("|", "\\|").replace("\n", " ")
+
+
+# --------------------------------------------------------------------------
+# Secret masking
+# --------------------------------------------------------------------------
+# Agents search code and git history for secrets; in the clubcorner run they wrote plaintext
+# dumps into the run directory. Findings must still say *that* and *where* a secret leaks,
+# never the secret itself: keep a short prefix so a human can match it, mask the rest.
+
+_SECRET_TOKEN_RES = [re.compile(p) for p in (
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+    r"\bAKIA[0-9A-Z]{16}\b",
+    r"\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{30,}\b",
+    r"\bgithub_pat_[A-Za-z0-9_]{40,}\b",
+    r"\bglpat-[A-Za-z0-9_-]{20,}\b",
+    r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b",
+    r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b",
+    r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b",
+    r"\bAIza[0-9A-Za-z_-]{35}\b",
+    r"\bnpm_[A-Za-z0-9]{36}\b",
+    r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
+)]
+# secret-like names assigned a quoted literal: password = "hunter2hunter2"
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|access[_-]?key|"
+    r"client[_-]?secret|pepper|salt|signing[_-]?key|master[_-]?key|secret[_-]?key[_-]?base)\w*"
+    r"[\"']?\s*(?:=|:|=>)\s*[\"'])([^\"'\s]{8,})([\"'])")
+# credentials inside URLs: postgres://user:pass@host
+_SECRET_URL_RE = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s:/@\"']+:)([^\s@/\"']{3,})(@)", re.I)
+_PLACEHOLDER_RE = re.compile(r"(?i)^(?:\$\{.*\}|\$[A-Z_]+|<.*>|%\(.*\)s|\{\{.*\}\}|x{6,}|\*{4,}|changeme|change[_-]?me|"
+                             r"example\w*|your[_-]?\w*|dummy\w*|placeholder\w*|test\w*|secret|password)$")
+
+
+def _mask_value(value):
+    if _PLACEHOLDER_RE.match(value) or "…(masked" in value:
+        return value
+    return "%s…(masked, %d chars)" % (value[:4], len(value))
+
+
+def mask_secrets(text):
+    """Mask secret values in text; idempotent, leaves placeholders and env references alone."""
+    if not isinstance(text, str) or not text:
+        return text
+    for rx in _SECRET_TOKEN_RES:
+        text = rx.sub(lambda m: _mask_value(m.group(0)), text)
+    text = _SECRET_ASSIGN_RE.sub(lambda m: m.group(1) + _mask_value(m.group(2)) + m.group(3), text)
+    return _SECRET_URL_RE.sub(lambda m: m.group(1) + _mask_value(m.group(2)) + m.group(3), text)
+
+
+def mask_deep(value, skip=("id", "candidate_id", "absorbed", "check_id", "fingerprint")):
+    if isinstance(value, str):
+        return mask_secrets(value)
+    if isinstance(value, list):
+        return [mask_deep(v, skip) for v in value]
+    if isinstance(value, dict):
+        return {k: (v if k in skip else mask_deep(v, skip)) for k, v in value.items()}
+    return value

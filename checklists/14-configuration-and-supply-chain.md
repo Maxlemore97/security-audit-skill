@@ -2,6 +2,7 @@
 id: CFG
 title: Configuration, Deployment Hardening and Supply Chain
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L01/s9-22 (supply chain; WAF/IPS only as defense in depth; Code Red/WannaCry patch lag); L02/s13 (compiler and OS protections, never ignore warnings); L03 K2, K6 Deprecated code (s.17), K* Environment (s.19, insecure compiler optimization); L04 App s.13-16 (Security Misconfiguration), App s.18-25 (Attack Protection, Known Vulnerable Components), P1 s.44/s.51-52, P3 s.39-45; L06 S06-8/9, S06-15..21 (Defense in Depth, Least Privilege, Separation of Privileges, Secure by Default, Minimize Attack Surface); L07 JSSE defaults; L08 (least-privilege DB user, HTTPS, dev-mode settings); L09 (HTTPS-only API, dev settings); L10 R4/R9/R10/R13; L11 slide 14 notes (WAF impedes, does not fix); Lab 2.1; Lab 5.6; Lab 8 Ch2/Ch4/Ch5; Lab 9; Exam Q2d
 standards: OWASP A05:2021; OWASP A06:2021; OWASP A08:2021; OWASP ASVS V14; CWE-16; CWE-250; CWE-489; CWE-1104; CWE-1188; CWE-829

@@ -2,6 +2,7 @@
 id: RACE
 title: Concurrency, Time and State
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L03 K4 (L03/s13-14, s21-22); L05/s25-31; L04 P2 (response-time enumeration); L03/s18 (server-side state); L06/s12 (Fail Securely); L10 FunnyMoney R13 (non-reusable confirmations); Lab 2 (single-threaded server DoS); Exam Q4e, Q5
 standards: CWE-362; CWE-367; CWE-366; CWE-833; CWE-208; CWE-384; CWE-377; CWE-841; CWE-837; OWASP A04:2021; OWASP ASVS 4.0 V1.11.3, V11.1.1, V11.1.6; OWASP API6:2023

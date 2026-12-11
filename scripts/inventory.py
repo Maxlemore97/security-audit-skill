@@ -9,6 +9,7 @@ potential secret files, git metadata, size class. Read-only. Stdlib only.
 """
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -137,6 +138,19 @@ def list_files(root, extra_excludes):
     return sorted(set(files))
 
 
+def blob_hash(path):
+    """Git blob id of the file content, also for snapshots and non-git trees.
+
+    Hashing the content instead of asking git makes snapshot, working tree and later runs
+    comparable: a file counts as unchanged exactly when its bytes are unchanged.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except Exception:  # noqa: BLE001
+        return None
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def count_loc(path):
     try:
         with open(path, "rb") as fh:
@@ -158,9 +172,14 @@ def main():
     ap.add_argument("target")
     ap.add_argument("--out", required=True)
     ap.add_argument("--exclude", action="append", default=[], help="glob relative to target (repeatable)")
+    ap.add_argument("--repo", default=None, help="git repository for commit/branch info when target is a snapshot")
+    ap.add_argument("--commit", default=None, help="audited commit (the snapshot's), overrides HEAD")
+    ap.add_argument("--files-out", default=None, help="write per-file list with git blob hashes (scope, ledger, partitions)")
     args = ap.parse_args()
     root = Path(args.target).resolve()
+    repo = Path(args.repo).resolve() if args.repo else root
     files = list_files(root, args.exclude)
+    file_rows = []
 
     lang_files, lang_loc = Counter(), Counter()
     top_dirs = defaultdict(Counter)
@@ -178,10 +197,13 @@ def main():
                 minified += 1
                 continue
             loc = count_loc(p)
+            file_rows.append({"path": rel, "lang": lang, "loc": loc, "code": lang not in NON_CODE})
             lang_files[lang] += 1
             lang_loc[lang] += loc
             top = rel.split("/", 1)[0] if "/" in rel else "."
             top_dirs[top][lang] += loc
+        if not lang:
+            file_rows.append({"path": rel, "lang": None, "loc": None, "code": False})
         if name in MANIFESTS or any(fnmatch.fnmatch(name, g) for g in MANIFEST_GLOBS):
             manifests.append(rel)
         if match_any(rel, CONFIG_PATTERNS):
@@ -212,13 +234,14 @@ def main():
     size_class = "small" if code_loc < 20_000 else "medium" if code_loc < 150_000 else "large"
 
     git = {}
-    if (root / ".git").exists() or run(["git", "rev-parse", "--is-inside-work-tree"], root) == "true":
+    if (repo / ".git").exists() or run(["git", "rev-parse", "--is-inside-work-tree"], repo) == "true":
+        rev = args.commit or "HEAD"
         git = {
-            "commit": run(["git", "rev-parse", "HEAD"], root),
-            "branch": run(["git", "rev-parse", "--abbrev-ref", "HEAD"], root),
-            "dirty": bool(run(["git", "status", "--porcelain"], root)),
-            "last_commit_date": run(["git", "log", "-1", "--format=%cI"], root),
-            "commit_count": run(["git", "rev-list", "--count", "HEAD"], root),
+            "commit": run(["git", "rev-parse", rev], repo),
+            "branch": run(["git", "rev-parse", "--abbrev-ref", "HEAD"], repo),
+            "dirty": bool(run(["git", "status", "--porcelain"], repo)),
+            "last_commit_date": run(["git", "log", "-1", "--format=%cI", rev], repo),
+            "commit_count": run(["git", "rev-list", "--count", rev], repo),
         }
 
     inv = {
@@ -245,6 +268,12 @@ def main():
         "test_dirs": sorted(test_dirs)[:100],
         "potential_secret_files": secret_files[:200],
     }
+    if args.files_out:
+        for row in file_rows:
+            row["blob"] = blob_hash(root / row["path"])
+        Path(args.files_out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.files_out, "w", encoding="utf-8") as fh:
+            json.dump({"commit": git.get("commit"), "files": file_rows}, fh, indent=1, ensure_ascii=False)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(inv, fh, indent=2, ensure_ascii=False)

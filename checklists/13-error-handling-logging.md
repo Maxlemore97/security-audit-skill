@@ -2,6 +2,7 @@
 id: ERR
 title: Error Handling, Logging & Monitoring
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: always
 course_refs: L03 K5 Error Handling (s15 + notes), K2 unchecked return values (s10), K6 null dereference / unreleased resources (s17); L04 P1 s.44 (no DB error details), P2 s.8 (generic login failure), P3 s.40/s.43 (Fortify/LLM error-config findings), App s.13-16 (verbose errors), App s.18-22 (insufficient attack protection); L06 Fail Securely (S06-12..14), DiD detect (S06-10/11), Separation of Privileges/logs (S06-18); L08 information leakage (error.html, 4 verbose properties, dev vs prod); L09 slides 11, 31, 34 (status codes, GlobalExceptionHandler); L10 STRIDE R / R* (slides 31-33), Library T2/T11, SSH R (slides 95-96), FunnyMoney R10; L11 NIST repudiation example (slides 17-18), OWASP RR intrusion detection (slides 23, 36); Lab 2 attack 2 + urlDecode; Lab 3.3; Lab 7; Lab 9; Exam Q1a, Q1b, Q3, Q6
 standards: OWASP A05:2021; OWASP A09:2021; OWASP ASVS 4.0 V7 (Error Handling and Logging); CWE-209; CWE-497; CWE-215; CWE-636; CWE-248; CWE-390; CWE-396; CWE-252; CWE-476; CWE-204; CWE-778; CWE-532; CWE-117

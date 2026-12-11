@@ -2,6 +2,7 @@
 id: AUTHN
 title: Authentication & Credential Management
 version: 1.0
+partition: no            # cross-cutting: one auditor over the whole repo, also in partitioned runs
 applies_when: The project verifies the identity of users, clients or services (login forms, API login/token endpoints, HTTP Basic, OAuth/OIDC callbacks, API keys, webhooks, service-to-service calls) or stores, changes or recovers user passwords.
 course_refs: L01; L02 s.12; L03 K2, K3, K4, K7 (s.11-12, s.14, s.18, s.21-22); L04 P2 s.3-10, P3 s.5, App s.6-8, s.13-14, s.18-22, s.27-31; L06 S06-5..6, S06-10..14, S06-20..27; L07 (HMAC, JSSE); L08 (Marketplace v04-v05); L09 s.7, s.11-12, s.20-25 (Marketplace v07); L10; L11; Lab 1; Lab 3; Lab 4; Lab 5; Lab 8 Ch3/Ch4; Lab 9 Tasks 1.3, 2.1, 2.2, 4.2; Exam Q1, Q6b
 standards: OWASP A07:2021; OWASP ASVS 4.0 V2 (Authentication); OWASP API2:2023; NIST SP 800-63B; CWE-287, CWE-306, CWE-307, CWE-521, CWE-916, CWE-204, CWE-208, CWE-640, CWE-620, CWE-798, CWE-288, CWE-290
