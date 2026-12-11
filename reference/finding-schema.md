@@ -255,7 +255,7 @@ Other keys you add are kept under `verification.extra` (shown to the lead, not r
   "drop": [{"id": "CFG-007", "reason": "dev-only profile, not packaged"}],
   "overrides": [{"id": "AUTHN-002", "likelihood": "medium", "reason": "rate limiting at reverse proxy documented in ops/README",
                  "corrections": {"description": "...", "remediation": {"steps": ["..."]}}}],
-  "open_questions": ["Is the admin UI reachable from the Internet? (F-004)"],
+  "open_questions": [{"module": "WEB", "question": "Is the admin UI reachable from the Internet? (F-004)"}],
   "redact": ["some-github-handle"],
   "remediation_plan": {
     "shared_prerequisites": [{"id": "PRE-1", "title": "Central HTML sanitizer", "detail": "Introduce OWASP Java HTML Sanitizer policy used by all rich-text fields", "blocks": ["XSS-001", "XSS-003"]}],
@@ -277,7 +277,8 @@ Candidate ids anywhere in the report (recon, coverage, positives, verification) 
 `keep_separate` vetoes automatic de-duplication of `merge_findings.py` (same file + overlapping lines +
 same CWE but different fixes): add the pair and **re-run merge_findings.py**, then render.
 `overrides[].corrections` rewrite text fields (same list as verifier corrections). `open_questions`, if
-present, replaces the auditors' raw questions in the report (drop answered ones). Free-text fields of
+present, replaces the auditors' raw questions in the report (drop answered ones); use the object form
+`{"module", "question"}` (`module` may be empty). Free-text fields of
 the summary may use placeholders filled by the renderer — `{{total}}`, `{{critical}}`, `{{high}}`,
 `{{medium}}`, `{{low}}`, `{{info}}`, `{{overall_risk}}` — never hand-write counts. `redact` (and the same
 key in config.json) lists strings replaced by `[redacted]` in all rendered files; the home directory

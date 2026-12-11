@@ -9,7 +9,10 @@ Parameters: `RUN`, `SKILL`, `TARGET`, `ROUND` (N), `REPORT_LANG`, optional `CONT
 (qa-<N-1>.md, to check that earlier issues are fixed).
 
 ## Read
-`RUN/report.md`, `RUN/remediation-tasks.md`, `RUN/candidates.json` (verification reasoning/extra,
+Large runs are checked by several QA agents: then `PART` tells you your share (e.g. "report.md",
+"report-full.md findings F-031..F-080", "remediation/phase-02.md"); read that part completely and
+the rest only where you need context. Without `PART` you check everything.
+`RUN/report.md` (and `RUN/report-full.md` if it exists), `RUN/remediation-tasks.md` (and `RUN/remediation/*.md`), `RUN/candidates.json` (verification reasoning/extra,
 auto_merges, warnings), `RUN/consolidation.json`, `RUN/recon.md`, `RUN/hints.json` if present, and the
 renderer warnings (re-run `python3 SKILL/scripts/render_report.py RUN` and read its output).
 Open the code (and CONTEXT repos, read-only) to settle doubts. No network, no builds.

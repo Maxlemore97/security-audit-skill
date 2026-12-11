@@ -161,15 +161,21 @@ coverage empty) to RUN/raw/CHAIN.json." Then verify CHAIN.json like any module.
 
 ## Phase 5 — Render deliverables
 `python3 <SKILL>/scripts/render_report.py <RUN> [--pdf]` writes:
-- `report.html` — professional, self-contained, print-ready report (open in a browser; print to PDF if no `--pdf`)
-- `report.md` — same report in Markdown
-- `remediation-tasks.md` — task list for a coding agent (fix vulnerabilities without changing intended behavior)
+- `report.html` — professional, self-contained, print-ready report (open in a browser; print to PDF if no `--pdf`);
+  the DFD is drawn as SVG when Chrome/Chromium is available. Above 30 findings it is a **short
+  version** (details from medium up) and `report-full.html` holds everything
+- `report.md` (+ `report-full.md`) — same in Markdown
+- `remediation-tasks.md` — task list for a coding agent (fix vulnerabilities without changing intended behavior);
+  above 40 tasks the tasks move into `remediation/phase-NN.md`, and an operator runbook lists
+  the human steps (`before`/`after` the code)
 - `findings.json` — canonical data; the next audit diffs against it (new / persisting / resolved)
 Read the renderer's warnings; fix the cause (usually in consolidation.json) and re-render.
 Finally run `run_status.py check <RUN>` once more.
 
 **Mandatory QA — two rounds (`basis`: one round)** (role `prompts/qa.md`, parameters RUN, SKILL, TARGET, ROUND,
-REPORT_LANG, CONTEXT, PREVIOUS_QA). The QA agent writes `RUN/qa-<N>.md`; then re-run the lead with
+REPORT_LANG, CONTEXT, PREVIOUS_QA). For large runs (report-full.md or remediation/ exist) start
+several QA agents with `PART` (short report; slices of ~50 findings of report-full.md; groups of
+phase files) writing `qa-<N>-<part>.md`, and give the lead all of them. The QA agent writes `RUN/qa-<N>.md`; then re-run the lead with
 `QA=<that file>` (it fixes via consolidation.json), re-merge if `keep_separate` changed, re-render,
 and run QA round 2. A third round only if round 2 still finds blockers. Summary of what QA checks:
 spawn one agent to read `report.md` and `remediation-tasks.md` end to end and
@@ -191,7 +197,10 @@ If it warns about possible data dumps, list them for the user; do not keep them 
 Reply (in the user's language) with:
 - overall risk + counts per risk level, trend vs. previous audit (new / persisting / resolved);
 - the top findings (id, risk, title, location), max 8;
-- absolute paths of `report.html` (and PDF), `report.md`, `remediation-tasks.md`;
+- absolute paths of `report.html` (and `report-full.html`, PDF), `report.md`, `remediation-tasks.md`
+  (and the `remediation/` folder);
+- depth and scope of this run (e.g. "Standard, inkrementell: 120 of 1 400 files"), and that the next
+  run can use `seit=letztes`;
 - how to fix: "Give `remediation-tasks.md` to a coding agent, e.g. *Work through
   <path>/remediation-tasks.md task by task as described in its 'How to use' section.*";
 - limitations (static review, unverifiable assumptions, agents that failed) and the

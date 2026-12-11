@@ -25,13 +25,34 @@ It is intentionally thorough and expensive (≈ 1 recon + 1 auditor per applicab
 ## Usage
 
 ```
-/security-audit                       # audit the current project, report in the language you talk in
+/security-audit                       # asks for depth, scope and output, then audits the current project
+/security-audit ok                    # defaults, no questions (standard depth, whole project)
 /security-audit path/to/project lang=en pdf
+/security-audit tiefe=basis           # only P1 checks: quick, ~a third of the work
+/security-audit tiefe=gruendlich      # P1-P3 + deep mode + attack-chain agent (alias depth=deep)
+/security-audit seit=letztes          # only files changed since the last audit (ledger)
+/security-audit seit=2026-06-01       # ... since a date (git), or seit=<commit>
+/security-audit pfade=app/api,lib/auth/**   # limit to paths
 /security-audit modules=INJ,XSS,AUTHZ # only some modules
 /security-audit skip=MOB,MEM
-/security-audit depth=deep            # + deep mode for auditors + attack-chain agent
 /security-audit resume                # continue an interrupted run
 ```
+
+**Depth.** Every check has a tier: **P1** frequently exploited and quick to find (~ASVS L1),
+**P2** a normal professional review (~L2), **P3** defense in depth and rare attacks (~L3).
+`basis` runs P1, `standard` (default) P1+P2, `gruendlich` everything plus attack chains.
+Skipped checks appear as "out of scope (depth)" in the coverage appendix.
+
+**Incremental audits.** Each finished run records in `security-audit/ledger.json` which content
+(git blob hash) of each file was audited, when and how deep. `seit=letztes` audits files that are
+new, changed, were audited at a lower depth or longer ago than 12 months (`--max-age`), plus their
+direct neighbours; modules whose checklist changed, and modules owning changed security-core files
+(auth, routing, manifests, CI, containers), run over the whole scope. Earlier findings in untouched
+files are carried over and marked "not re-checked".
+
+**Frozen state.** The audit reads a snapshot of the current commit outside the repo, so you can
+keep working (switch branches, commit) while it runs; uncommitted changes are only included if you
+choose so. Secrets found in code or history are always masked (`scripts/mask.py`).
 
 Output: `<project>/security-audit/<YYYY-MM-DD>/` with `report.html`, `report.md`,
 `remediation-tasks.md`, `findings.json` (+ all intermediate agent outputs in `raw/`).
@@ -122,14 +143,19 @@ Test the scripts without agents: build a run directory with `inventory.json`, `r
 
 ```
 SKILL.md                      orchestrator instructions (the /security-audit command)
-prompts/                      recon.md, auditor.md, verifier.md, lead.md (subagent roles)
-checklists/                   01-input-validation … 16-mobile-clients (+ _TEMPLATE.md)
+prompts/                      _common.md (rules for all agents), recon, auditor, verifier, lead, qa
+checklists/                   01-input-validation … 16-mobile-clients, 17-llm-and-agents (AI),
+                              18-ci-cd-containers-iac (INFRA) (+ _TEMPLATE.md)
 reference/finding-schema.md   JSON contracts
 reference/risk-rating.md      NIST 800-30 + OWASP Risk Rating as taught, CVSS guidance
 reference/taxonomy.md         terminology, bug vs flaw, 7+1 Kingdoms, principles, STRIDE, OWASP ids
+reference/ai-frameworks.md    security-relevant APIs of LLM SDKs, agent frameworks and MCP (for module AI)
 reference/threat-modeling.md  DFD/STRIDE-per-element procedure for code audits
 reference/languages/          per-language dangerous APIs, safe alternatives, tooling
-scripts/                      inventory.py, run_status.py, merge_findings.py, render_report.py, lib_audit.py
+scripts/                      inventory.py, run_status.py (init, scope, check, partitions, ledger,
+                              cleanup), merge_findings.py, render_report.py, mask.py, lib_audit.py,
+                              lint_skill.py, vendor/ (mermaid for the DFD, see VENDOR.md)
+tests/                        python3 -m unittest discover -s tests
 ```
 
 Requirements: Claude Code with the Agent tool, Python ≥ 3.8 (stdlib only), optional

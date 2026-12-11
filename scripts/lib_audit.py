@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-SKILL_VERSION = "1.0.0"
+SKILL_VERSION = "2.0.0"
 
 SEVERITIES = ["critical", "high", "medium", "low", "info"]
 SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
