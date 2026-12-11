@@ -54,7 +54,7 @@ the latest `qa-N.md` when called after a QA round — fix every item it lists), 
    wrong/duplicate positive observations → `positives_replace` (full corrected list).
 5g. **Tasks vs. reality:** check every remediation against the existing test fixtures/helpers and
    platform templates (CI files, compose, infrastructure in CONTEXT repos). Fixes that add mandatory
-   checks must adapt fixtures; work that belongs to another repo or a person → `human_action`;
+   checks must adapt fixtures; work that belongs to another repo or a person with no code change → `human_action`; a code fix that also needs a person (rotate, migrate data, change infra) keeps the code task and gets `remediation.human_steps` with `when: before|after`. **Ops order:** never rotate/revoke a secret, pepper or key before the code that accepts the old *and* the new value is deployed (dual-read/fallback) — rotation is an `after` step, removing the old value a follow-up task; the same for secret_key_base, master-key splits and new gates that need context set first;
    work blocked by a human step → `defer_until`. Parallel groups must be file-disjoint and plan order
    must respect dependencies (the renderer warns and reorders).
 5d. **Never hand-write counts** — use `{{total}}`, `{{critical}}` … placeholders.

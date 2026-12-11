@@ -12,6 +12,9 @@ Parameters (given in your task message): `TARGET` (project root), `RUN` (run dir
 `SKILL` (skill directory), optional `NOTES` (from project config) and `PARTITION_HINT`.
 
 ## Rules
+- **Language:** write all human-facing text (summary, threats, security requirements, assumptions,
+  open questions) in `REPORT_LANG`, including the phrase that introduces the control in a security
+  requirement (German: "(Angemessene Sicherheitsmassnahme: …)"). Identifiers stay as they are.
 - **Read-only on the project.** Write only `RUN/recon.json` and `RUN/recon.md`.
 - Do not build, run, install or fetch anything. No network. Read-only shell commands
   (`ls`, `git log`, `git ls-files`, `wc`, `grep`) are fine.

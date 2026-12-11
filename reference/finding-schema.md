@@ -174,9 +174,21 @@ report a finding if exploitable); `not_verified` = could not be decided statical
   "breaking_change_risk": "low",
   "depends_on": [],
   "creates": [],
-  "human_action": false
+  "human_action": false,
+  "human_steps": []
 }
 ```
+
+Top-level `defense_in_depth` (list, in `REPORT_LANG`): the same points as
+`remediation.defense_in_depth` (English, for the coding agent); the report prints the top-level one.
+
+`human_steps` (list): operator steps a person does around an agent's code task, e.g.
+`{"step": "Rotate SECRET_KEY_BASE in the secret store", "when": "after", "kind": "rotate",
+"rollback": "restore the previous value"}`. `when` = `before` (must happen before the code is
+merged) or `after` (only once the code is deployed). **Rotation rule:** code that accepts old *and*
+new values ships first, then the rotation (`after`), then a follow-up task removes the old value.
+The renderer lists all steps in an operator runbook and warns on rotations marked `before`.
+Use `human_action: true` only when there is no code change at all.
 
 `defer_until` (string): a human precondition that must happen first (e.g. "platform role `app_ro`
 exists in the infra repo") — the task is listed as *deferred*, not in the agent's linear plan.

@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,7 +54,7 @@ L = {
         "limitations": "Limitations", "rating": "Risk rating methodology",
         "system": "System overview and threat model", "architecture": "Architecture",
         "entry_points": "Entry points / attack surface", "assets": "Assets", "trust_boundaries": "Trust boundaries",
-        "threats": "Threats (STRIDE)", "dfd": "Data-flow diagram (Mermaid source)",
+        "threats": "Threats (STRIDE)", "dfd": "Data-flow diagram (Mermaid source)", "dfd_figure": "Data-flow diagram with trust boundaries",
         "findings_overview": "Findings overview", "detailed": "Detailed findings",
         "description": "Description", "evidence": "Evidence", "data_flow": "Data flow (source to sink)",
         "attack": "Attack scenario", "impact": "Impact", "recommendation": "Recommendation",
@@ -68,6 +69,8 @@ L = {
         "open_questions": "Open questions for the project team",
         "pass": "Pass", "fail": "Finding", "partial": "Partial", "na": "N/A", "not_verified": "Not verified",
         "not_assessed": "Not assessed", "out_of_depth": "Out of scope (depth)",
+        "short_details": "%d findings rated low or info are listed in the overview above; their full details are in %s.",
+        "short_appendix": "Checklist coverage per check and the rejected candidates are in the full report %s.",
         "audit_mode": "Audit mode", "mode_full": "Full audit of all files in scope",
         "mode_incremental": "Incremental: %(to_audit)d of %(in_paths)d files audited (changed since %(base)s, plus direct neighbours); %(unchanged)d unchanged files taken from the earlier audit",
         "mode_paths": "Limited to paths",
@@ -89,7 +92,7 @@ L = {
         "sec_req": "Security requirement", "treatment": "Risk treatment",
         "reduce": "Reduce", "avoid": "Avoid", "accept": "Accept", "transfer": "Transfer",
         "defense_in_depth": "Defense in depth / infrastructure", "owasp_rr": "OWASP Risk Rating",
-        "basis": {"risk-matrix": "course risk matrix", "cvss": "CVSS band", "override": "manual override", "auditor": "auditor estimate"},
+        "basis": {"risk-matrix": "risk matrix", "cvss": "CVSS band", "override": "manual override", "auditor": "auditor estimate"},
         "required_action": "Required action", "benefit": "Benefit for attacker", "existing_controls": "Existing controls",
         "element": "Element", "vulnerability": "Vulnerability", "threat_agent": "Threat agent",
         "not_vuln": "no (controls sufficient)", "nist_tables": "NIST 800-30 definitions (as taught)",
@@ -165,7 +168,7 @@ L = {
         "limitations": "Einschränkungen", "rating": "Methodik der Risikobewertung",
         "system": "Systemübersicht und Bedrohungsmodell", "architecture": "Architektur",
         "entry_points": "Einstiegspunkte / Angriffsfläche", "assets": "Schutzobjekte (Assets)", "trust_boundaries": "Vertrauensgrenzen",
-        "threats": "Bedrohungen (STRIDE)", "dfd": "Datenflussdiagramm (Mermaid-Quelltext)",
+        "threats": "Bedrohungen (STRIDE)", "dfd": "Datenflussdiagramm (Mermaid-Quelltext)", "dfd_figure": "Datenflussdiagramm mit Vertrauensgrenzen",
         "findings_overview": "Befundübersicht", "detailed": "Detaillierte Befunde",
         "description": "Beschreibung", "evidence": "Nachweis", "data_flow": "Datenfluss (Quelle bis Senke)",
         "attack": "Angriffsszenario", "impact": "Auswirkung", "recommendation": "Empfehlung",
@@ -180,6 +183,8 @@ L = {
         "open_questions": "Offene Fragen an das Projektteam",
         "pass": "Erfüllt", "fail": "Befund", "partial": "Teilweise", "na": "N/A", "not_verified": "Nicht verifiziert",
         "not_assessed": "Nicht geprüft", "out_of_depth": "Nicht im Umfang (Prüftiefe)",
+        "short_details": "%d Befunde mit Risiko tief oder info stehen in der Übersicht oben; ihre Details enthält %s.",
+        "short_appendix": "Die Abdeckung pro Check und die verworfenen Kandidaten stehen im vollständigen Bericht %s.",
         "audit_mode": "Prüfmodus", "mode_full": "Vollständiges Audit aller Dateien im Umfang",
         "mode_incremental": "Inkrementell: %(to_audit)d von %(in_paths)d Dateien geprüft (geändert seit %(base)s, dazu direkte Nachbarn); %(unchanged)d unveränderte Dateien aus dem früheren Audit übernommen",
         "mode_paths": "Beschränkt auf Pfade",
@@ -201,7 +206,7 @@ L = {
         "sec_req": "Sicherheitsanforderung", "treatment": "Risikobehandlung",
         "reduce": "Reduzieren", "avoid": "Vermeiden", "accept": "Akzeptieren", "transfer": "Transferieren",
         "defense_in_depth": "Defense in Depth / Infrastruktur", "owasp_rr": "OWASP Risk Rating",
-        "basis": {"risk-matrix": "Risikomatrix (Kurs)", "cvss": "CVSS-Band", "override": "manuell übersteuert", "auditor": "Schätzung Auditor"},
+        "basis": {"risk-matrix": "Risikomatrix", "cvss": "CVSS-Band", "override": "manuell übersteuert", "auditor": "Schätzung Auditor"},
         "required_action": "Erforderliche Massnahme", "benefit": "Nutzen für Angreifer", "existing_controls": "Bestehende Kontrollen",
         "element": "Element", "vulnerability": "Schwachstelle", "threat_agent": "Bedrohungsakteur",
         "not_vuln": "nein (Kontrollen ausreichend)", "nist_tables": "Definitionen nach NIST 800-30 (wie im Kurs)",
@@ -372,8 +377,39 @@ def redact(text, terms, home):
     return text
 
 
+_ROTATE_RE = re.compile(r"(?i)\b(rotat\w*|revok\w*|regenerat\w*|re-?key\w*|new (?:secret|key|pepper|token)|neu (?:generier|setz)\w*)")
+
+
+def human_steps(f):
+    rem = f.get("remediation") or {}
+    return [s if isinstance(s, dict) else {"step": str(s), "when": "after"} for s in as_list(rem.get("human_steps"))]
+
+
+def validate_human_steps(findings, warnings):
+    """Operator steps around code tasks: rotating a secret before the code that accepts the new
+    and the old value is deployed locks everyone out (clubcorner: pepper rotation before the
+    fallback code would have broken every login)."""
+    for f in findings:
+        rem = f.get("remediation") or {}
+        for st in human_steps(f):
+            text = "%s %s" % (st.get("step", ""), st.get("kind", ""))
+            if _ROTATE_RE.search(text) and st.get("when", "after") == "before" and not rem.get("human_action"):
+                warnings.append("%s: human step '%s' rotates/revokes before the code task is deployed - rotate only after "
+                                "code that accepts old and new values is live (when: after)" % (f["id"], st.get("step", "")[:60]))
+        if not rem.get("human_action"):
+            # an agent cannot rotate production secrets; such a step hidden in the agent's list gets
+            # skipped or, worse, done in the wrong order
+            agent_rot = [x for x in as_list(rem.get("steps")) if _ROTATE_RE.search(str(x))
+                         and not re.search(r"(?i)migration|\.sql\b", str(x)) and re.search(
+                r"(?i)\b(production|prod|secret store|vault|dashboard|provider|deploy|server|environment)\b", str(x))]
+            if agent_rot:
+                warnings.append("%s: agent step '%s' looks like an operator action - move it to remediation.human_steps "
+                                "(when: after)" % (f["id"], str(agent_rot[0])[:60]))
+
+
 def validate_tasks(findings, plan, warnings):
     """Structural checks of the remediation plan: dependency cycles, files/migrations created twice."""
+    validate_human_steps(findings, warnings)
     deps = {}
     for f in findings:
         if f.get("status") == "accepted":
@@ -639,6 +675,9 @@ code{font:9pt/1.45 "JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;back
 pre{background:#f6f8fb;border:1px solid var(--line);border-left:3px solid var(--brand2);border-radius:4px;padding:10px 12px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 pre code{background:none;padding:0}
 figure.code{margin:.6em 0}
+figure.dfd{margin:.8em 0;text-align:center;break-inside:avoid}
+figure.dfd svg{max-width:100%;height:auto}
+figure.dfd figcaption{font-size:8.5pt;color:var(--muted);margin-top:4px}
 figure.code figcaption{font:8.5pt/1.3 "JetBrains Mono",Menlo,monospace;color:var(--muted);margin-bottom:3px}
 table{border-collapse:collapse;width:100%;margin:.6em 0 1em;font-size:9.5pt}
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
@@ -808,6 +847,22 @@ def label_old_ids(value, date=None):
     return value
 
 
+_COMPARED_RE = re.compile(r"; (?:results were compared with the previous audit|Ergebnisse wurden mit dem vorherigen Audit verglichen)\.$")
+
+
+def approach_steps(comp):
+    """The method text claims a comparison with the previous audit - only true if there was one."""
+    return [s if comp else _COMPARED_RE.sub(".", s) for s in t("approach_steps")]
+
+
+def defense_in_depth(f):
+    """Report-language list; remediation.defense_in_depth is English (for the coding agent)."""
+    own = as_list(f.get("defense_in_depth"))
+    if own or LANG == "en":
+        return own or as_list((f.get("remediation") or {}).get("defense_in_depth"))
+    return []
+
+
 def short_loc(loc):
     if not loc:
         return "-"
@@ -831,6 +886,19 @@ def owasp_rr_html(f):
 def h_section(title, num=True, anchor=None):
     a = ' id="%s"' % esc(anchor) if anchor else ""
     return '<h2 class="%s"%s>%s</h2>' % ("num" if num else "", a, esc(title))
+
+
+SPLIT_AT = 30  # findings; above this report.* is a short version and report-full.* has everything
+
+
+def split_details(ctx):
+    """Short report: details for critical/high/medium; low/info stay in the overview table.
+
+    222 findings made report.md 26,000 lines that no reader and no QA agent could take in."""
+    if not ctx.get("short"):
+        return ctx["findings"], []
+    shown = [f for f in ctx["findings"] if f["severity"] in ("critical", "high", "medium")]
+    return shown, [f for f in ctx["findings"] if f not in shown]
 
 
 def render_html(ctx):
@@ -934,7 +1002,7 @@ def render_html(ctx):
     fws = as_list(recon.get("frameworks")) or as_list(inv.get("frameworks_detected"))
     if fws:
         w("<p><b>%s:</b> %s</p>" % (esc(t("frameworks")), esc(", ".join(map(str, fws)))))
-    w('<h3 class="num">%s</h3>%s' % (esc(t("approach")), md_to_html("\n".join("%d. %s" % (i + 1, s) for i, s in enumerate(t("approach_steps"))))))
+    w('<h3 class="num">%s</h3>%s' % (esc(t("approach")), md_to_html("\n".join("%d. %s" % (i + 1, s) for i, s in enumerate(approach_steps(comp))))))
     w("<p class=\"small muted\">%s</p>" % esc(", ".join("%s (%d)" % (m["id"], len(m["rows"])) for m in ctx["coverage_modules"] if m["applicable"])))
     w('<h3 class="num">%s</h3>%s' % (esc(t("standards")), md_to_html(t("standards_list"))))
     w('<h3 class="num">%s</h3>%s' % (esc(t("limitations")), md_to_html(t("limitations_default") + as_list(cons.get("limitations")))))
@@ -997,6 +1065,9 @@ def render_html(ctx):
                 esc(th.get("existing_controls") or th.get("mitigation_observed", "")), vuln))
         w("</table>")
     if recon.get("dfd_mermaid"):
+        svg = ctx.get("dfd_svg")
+        if svg:
+            w('<figure class="dfd">%s<figcaption>%s</figcaption></figure>' % (svg, esc(t("dfd_figure"))))
         w("<details><summary>%s</summary><pre><code>%s</code></pre></details>" % (esc(t("dfd")), esc(recon["dfd_mermaid"])))
 
     # ---- 5 overview
@@ -1016,7 +1087,8 @@ def render_html(ctx):
 
     # ---- 6 detailed
     w(h_section(t("detailed"), anchor="details"))
-    for f in findings:
+    shown, hidden = split_details(ctx)
+    for f in shown:
         w('<section class="finding sev-%s" id="%s"><div class="fhead"><span class="fid">%s</span><h3>%s</h3>%s</div>' % (
             esc(f["severity"]), f["id"], f["id"], esc(f["title"]), badge(f["severity"])))
         basis = t("basis").get(f.get("severity_basis"), f.get("severity_basis") or "")
@@ -1071,7 +1143,7 @@ def render_html(ctx):
         sketch = (f.get("remediation") or {}).get("code_example")
         if sketch:
             w("<h4>%s</h4>%s" % (esc(t("fix_sketch")), md_to_html(sketch if "```" in sketch else "```\n%s\n```" % sketch)))
-        did = as_list((f.get("remediation") or {}).get("defense_in_depth"))
+        did = defense_in_depth(f)
         if did:
             w("<h4>%s</h4>%s" % (esc(t("defense_in_depth")), md_to_html(did)))
         if f.get("security_requirement"):
@@ -1103,7 +1175,9 @@ def render_html(ctx):
     if plan.get("shared_prerequisites"):
         w("<h4>%s</h4><ul>" % esc(t("prereq")))
         for p in plan["shared_prerequisites"]:
-            w("<li><b>%s</b> %s <span class=\"small muted\">&rarr; %s</span></li>" % (esc(p.get("title")), esc(p.get("detail", "")), esc(", ".join(p.get("blocks", [])))))
+            blocks = ", ".join(p.get("blocks", []))
+            w("<li><b>%s</b> %s%s</li>" % (esc(p.get("title")), esc(p.get("detail", "")),
+                                         (' <span class="small muted">&rarr; %s</span>' % esc(blocks)) if blocks else ""))
         w("</ul>")
     for ph in plan.get("phases", []):
         w("<h4>%s</h4><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>" % (esc(ph.get("name")), t("id"), t("title"), t("severity"), t("effort")))
@@ -1113,10 +1187,14 @@ def render_html(ctx):
                 w('<tr><td><a href="#%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (i, i, esc(f["title"]), badge(f["severity"]), esc((f.get("remediation") or {}).get("effort", "-"))))
         w("</table>")
 
+    if hidden:
+        w('<p class="muted">%s</p>' % esc(t("short_details") % (len(hidden), "report-full.html")))
     # ---- appendix
     w(h_section(t("appendix"), anchor="appendix"))
     w('<h3 class="num">%s</h3>' % esc(t("coverage")))
-    for m in ctx["coverage_modules"]:
+    if ctx.get("short"):
+        w('<p class="muted">%s</p>' % esc(t("short_appendix") % "report-full.html"))
+    for m in ([] if ctx.get("short") else ctx["coverage_modules"]):
         w("<h4>%s - %s%s</h4>" % (esc(m["id"]), esc(m["title"]), (" <span class=\"chip\">%s</span>" % esc(t("na"))) if not m["applicable"] else ""))
         if not m["applicable"] and m.get("reason"):
             w("<p class=\"small muted\">%s</p>" % esc(m["reason"]))
@@ -1138,7 +1216,9 @@ def render_html(ctx):
         w("<p class=\"muted\">%s</p>" % esc(t("no_previous")))
     w('<h3 class="num">%s</h3>' % esc(t("rejected")))
     rej = ctx["rejected"]
-    if rej:
+    if ctx.get("short"):
+        w('<p class="muted">%s: %d &middot; %s</p>' % (esc(t("rejected")), len(rej or []), esc(t("short_appendix") % "report-full.html")))
+    elif rej:
         w("<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>" % (t("id"), t("title"), t("location"), t("reason")))
         for r in rej:
             w("<tr><td><code>%s</code></td><td>%s</td><td><code>%s</code></td><td class=\"small\">%s</td></tr>" % (
@@ -1148,7 +1228,8 @@ def render_html(ctx):
         w("<p class=\"muted\">%s</p>" % esc(t("none")))
     if ctx["open_questions"]:
         w('<h3 class="num">%s</h3><ul>%s</ul>' % (esc(t("open_questions")), "".join(
-            "<li><b>%s</b>: %s</li>" % (esc(q.get("module")), esc(q.get("question"))) for q in ctx["open_questions"])))
+            ("<li><b>%s</b>: %s</li>" % (esc(q.get("module")), esc(q.get("question"))) if q.get("module")
+             else "<li>%s</li>" % esc(q.get("question"))) for q in ctx["open_questions"])))
     w('<footer class="doc">%s &middot; %s &middot; %s</footer>' % (esc(meta["classification"]), esc(t("prepared_by_value") % SKILL_VERSION), esc(meta["date"])))
     w("</main></body></html>")
     doc = "\n".join(o)
@@ -1223,7 +1304,7 @@ def render_md(ctx):
     if fws:
         w("\n**%s:** %s" % (t("frameworks"), ", ".join(map(str, fws))))
     w("\n### %s\n" % t("approach"))
-    for i, s in enumerate(t("approach_steps"), 1):
+    for i, s in enumerate(approach_steps(comp), 1):
         w("%d. %s" % (i, s))
     w("\n### %s\n" % t("standards"))
     for s in t("standards_list"):
@@ -1297,7 +1378,8 @@ def render_md(ctx):
         w(t("none"))
 
     w("\n## 6. %s\n" % t("detailed"))
-    for f in findings:
+    shown, hidden = split_details(ctx)
+    for f in shown:
         w('<a id="%s"></a>\n\n### %s - %s\n' % (f["id"].lower(), f["id"], f["title"]))
         w("| | |\n|---|---|")
         basis = t("basis").get(f.get("severity_basis"), f.get("severity_basis") or "")
@@ -1352,7 +1434,7 @@ def render_md(ctx):
         sketch = (f.get("remediation") or {}).get("code_example")
         if sketch:
             w("**%s**\n\n%s\n" % (t("fix_sketch"), sketch if "```" in sketch else "```\n%s\n```" % sketch))
-        did = as_list((f.get("remediation") or {}).get("defense_in_depth"))
+        did = defense_in_depth(f)
         if did:
             w("**%s**\n" % t("defense_in_depth"))
             for s in did:
@@ -1380,7 +1462,8 @@ def render_md(ctx):
     if plan.get("shared_prerequisites"):
         w("**%s**\n" % t("prereq"))
         for p in plan["shared_prerequisites"]:
-            w("- **%s** %s (-> %s)" % (p.get("title"), p.get("detail", ""), ", ".join(p.get("blocks", []))))
+            blocks = ", ".join(p.get("blocks", []))
+            w("- **%s** %s%s" % (p.get("title"), p.get("detail", ""), (" (-> %s)" % blocks) if blocks else ""))
         w("")
     for ph in plan.get("phases", []):
         w("**%s**\n" % ph.get("name"))
@@ -1389,9 +1472,13 @@ def render_md(ctx):
                 w("- [ ] %s %s - %s" % (i, md_sev(fmap[i]["severity"]), fmap[i]["title"]))
         w("")
 
+    if hidden:
+        w("\n_%s_\n" % (t("short_details") % (len(hidden), "report-full.md")))
     w("## 9. %s\n" % t("appendix"))
     w("### A. %s\n" % t("coverage"))
-    for m in ctx["coverage_modules"]:
+    if ctx.get("short"):
+        w("_%s_\n" % (t("short_appendix") % "report-full.md"))
+    for m in ([] if ctx.get("short") else ctx["coverage_modules"]):
         w("<details><summary><b>%s - %s</b>%s</summary>\n" % (m["id"], m["title"], (" (%s)" % t("na")) if not m["applicable"] else ""))
         w("| %s | %s | %s | Note |\n|---|---|---|---|" % (t("id"), t("check"), t("status")))
         for r in m["rows"]:
@@ -1405,14 +1492,16 @@ def render_md(ctx):
     else:
         w(t("no_previous"))
     w("\n### C. %s\n" % t("rejected"))
-    for r in ctx["rejected"] or []:
+    for r in ([] if ctx.get("short") else ctx["rejected"] or []):
         w("- `%s` %s (`%s`) - %s" % (r.get("id"), r.get("title"), loc_text(primary_location(r)), (r.get("verification") or {}).get("reasoning", "")))
-    if not ctx["rejected"]:
+    if ctx.get("short") and ctx["rejected"]:
+        w("%d - %s" % (len(ctx["rejected"]), t("short_appendix") % "report-full.md"))
+    elif not ctx["rejected"]:
         w(t("none"))
     if ctx["open_questions"]:
         w("\n### D. %s\n" % t("open_questions"))
         for q in ctx["open_questions"]:
-            w("- **%s**: %s" % (q.get("module"), q.get("question")))
+            w(("- **%s**: %s" % (q.get("module"), q.get("question"))) if q.get("module") else "- %s" % q.get("question"))
     w("")
     return "\n".join(o)
 
@@ -1420,6 +1509,50 @@ def render_md(ctx):
 # ---------------------------------------------------------------------------
 # Remediation tasks (agent-oriented, always English)
 # ---------------------------------------------------------------------------
+
+TASKS_SPLIT_AT = 40
+
+
+def split_tasks(text, ctx):
+    """More than TASKS_SPLIT_AT tasks: section 4 moves into remediation/phase-NN.md files.
+
+    A 1.4 MB task list does not fit an agent's context; the overview (rules, context, plan,
+    runbook, completion log) stays in remediation-tasks.md and each phase file is self-contained
+    work for one session."""
+    head, sep, rest = text.partition("\n## 4. Tasks\n")
+    if not sep:
+        return text, []
+    m = re.search(r"\n## (?!4\.)", rest)
+    body, tail = (rest[:m.start()], rest[m.start():]) if m else (rest, "")
+    chunks = re.split(r"(?m)^(?=### (?:TASK-|Optional hardening))", body)
+    tasks = [c for c in chunks if c.startswith("### TASK-")]
+    if len(tasks) <= TASKS_SPLIT_AT:
+        return text, []
+    phase_of = {}
+    for n, ph in enumerate(ctx["plan"].get("phases", []), 1):
+        for fid in ph.get("items", []):
+            phase_of.setdefault("TASK-%s" % fid[2:], (n, ph.get("name") or ph.get("title") or "Phase %d" % n))
+    files, order = {}, []
+    for c in tasks:
+        tid = re.match(r"### (TASK-[\w-]+)", c).group(1)
+        n, name = phase_of.get(tid, (99, "Other"))
+        key = "phase-%02d.md" % n
+        if key not in files:
+            files[key] = (name, [])
+            order.append(key)
+        files[key][1].append(c)
+    parts, index = [], []
+    for key in order:
+        name, cs = files[key]
+        ids = [re.match(r"### (TASK-[\w-]+)", c).group(1) for c in cs]
+        parts.append((key, "# Remediation tasks - %s\n\nRead `../remediation-tasks.md` sections 0-3 first (ground rules, "
+                           "project context, prerequisites, plan). Then work through these %d tasks in order.\n\n%s"
+                      % (name, len(cs), "".join(cs))))
+        index.append("- `remediation/%s` - %s: %d tasks (%s ... %s)" % (key, name, len(cs), ids[0], ids[-1]))
+    note = ("\n## 4. Tasks\n\nThe %d tasks are split by phase so that one file fits one working session:\n\n%s\n"
+            % (len(tasks), "\n".join(index)))
+    return head + note + tail, parts
+
 
 def render_tasks(ctx):
     recon, findings, meta, plan = ctx["recon"], ctx["findings"], ctx["meta"], ctx["plan"]
@@ -1504,6 +1637,21 @@ def render_tasks(ctx):
     w("5. Run the verification commands and the project's test suite. All previously passing tests must still pass.")
     w("6. Tick the acceptance criteria, set `status: done`, and add a row to the completion log (section 5).")
     w("7. Commit one task per commit: `fix(security): <short title> [TASK-xxx]` (only if you were asked to commit), unless a shared prerequisite says tasks must land together.\n")
+    runbook = [(f, st) for f in findings if f.get("status") != "accepted" for st in human_steps(f)]
+    if runbook:
+        w("## Operator runbook (people, not the agent)\n")
+        w("Some fixes need a person around the code change (rotate a secret, change infrastructure). Order matters: "
+          "**before** steps happen before the task's code is merged; **after** steps only once the task's code is deployed "
+          "(e.g. rotate a key only when code that accepts the old and the new key is live, then remove the old one in a follow-up). "
+          "The agent does not perform these steps; it mentions them in the completion log.\n")
+        for when in ("before", "after"):
+            rows = [(f, st) for f, st in runbook if st.get("when", "after") == when]
+            if rows:
+                w("**%s the code task:**\n" % ("Before" if when == "before" else "After deploying"))
+                for f, st in rows:
+                    rb = (" Rollback: %s" % st["rollback"]) if st.get("rollback") else ""
+                    w("- [%s] %s%s" % (task_id.get(f["id"], f["id"]), st.get("step", ""), rb))
+                w("")
     w("## 0. Ground rules (MUST)\n")
     rules = [
         "**Preserve intended functionality.** Legitimate inputs, outputs, routes, API contracts, response formats, UI behavior and persisted data formats must stay the same unless the task explicitly says otherwise.",
@@ -1673,14 +1821,51 @@ def render_tasks(ctx):
 # PDF
 # ---------------------------------------------------------------------------
 
-def try_pdf(html_path):
+def find_browser():
     cands = [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
         "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
     ] + [shutil.which(n) for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "msedge", "chrome")]
-    exe = next((c for c in cands if c and os.path.exists(c)), None)
+    return next((c for c in cands if c and os.path.exists(c)), None)
+
+
+MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
+_SVG_RE = re.compile(r"<svg\b.*?</svg>", re.S)
+
+
+def render_mermaid_svg(src):
+    """Mermaid source -> static SVG via headless Chromium, or None.
+
+    Rendered once at build time so the report carries no script (it is confidential and must
+    open offline) and the diagram also appears in the PDF. securityLevel "strict" because node
+    labels come from the audited code base and must not become markup.
+    """
+    exe = find_browser()
+    if not exe or not MERMAID_JS.exists() or not src:
+        return None
+    page = ('<!doctype html><meta charset="utf-8"><body><pre class="mermaid">%s</pre>'
+            '<script src="%s"></script><script>'
+            'mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",'
+            'flowchart:{htmlLabels:false}});'
+            'mermaid.run().catch(function(){document.body.innerHTML="";});'
+            '</script></body>') % (esc(src), MERMAID_JS.as_uri())
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "dfd.html"
+        f.write_text(page, encoding="utf-8")
+        cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--virtual-time-budget=15000",
+               "--dump-dom", f.as_uri()]
+        try:
+            out = subprocess.run(cmd, capture_output=True, timeout=90, text=True).stdout
+        except Exception:  # noqa: BLE001
+            return None
+    m = _SVG_RE.search(out or "")
+    return m.group(0) if m else None
+
+
+def try_pdf(html_path):
+    exe = find_browser()
     if not exe:
         return None, "no Chromium-based browser found - open report.html and print to PDF"
     pdf = html_path.with_suffix(".pdf")
@@ -1712,6 +1897,7 @@ def main():
     ap.add_argument("--pdf", action="store_true")
     ap.add_argument("--previous", default=None)
     ap.add_argument("--lang", default=None)
+    ap.add_argument("--no-diagrams", action="store_true", help="skip rendering the DFD to SVG (no browser start)")
     args = ap.parse_args()
     run = Path(args.run_dir).resolve()
     warnings = []
@@ -1815,6 +2001,7 @@ def main():
         "positives": positives,
         "open_questions": oq, "overall_risk": orisk,
         "rating_note": RATING_NOTE[LANG], "owasp_note": OWASP_NOTE[LANG],
+        "dfd_svg": None if args.no_diagrams else render_mermaid_svg(recon.get("dfd_mermaid")),
     }
     final = {
         "meta": dict(meta, audit_date=meta["date"], skill_version=SKILL_VERSION, language=LANG,
@@ -1827,10 +2014,27 @@ def main():
     dump_json(final, run / "findings.json")
     terms = as_list(config.get("redact")) + as_list(cons.get("redact"))
     home = os.path.expanduser("~")
+    split = len(findings) > SPLIT_AT
+    for name in ("report-full.html", "report-full.md"):
+        if (run / name).exists() and not split:
+            (run / name).unlink()  # stale from an earlier render with more findings
+    if split:
+        (run / "report-full.html").write_text(redact(render_html(dict(ctx, short=False)), terms, home), encoding="utf-8")
+        (run / "report-full.md").write_text(redact(render_md(dict(ctx, short=False)), terms, home), encoding="utf-8")
+    ctx["short"] = split
     (run / "report.html").write_text(redact(render_html(ctx), terms, home), encoding="utf-8")
     (run / "report.md").write_text(redact(render_md(ctx), terms, home), encoding="utf-8")
-    (run / "remediation-tasks.md").write_text(redact(render_tasks(ctx), terms, home), encoding="utf-8")
-    print("Wrote %s/{findings.json, report.html, report.md, remediation-tasks.md}" % run)
+    tasks_text, parts = split_tasks(render_tasks(ctx), ctx)
+    (run / "remediation-tasks.md").write_text(redact(tasks_text, terms, home), encoding="utf-8")
+    rdir = run / "remediation"
+    if rdir.exists():
+        for old in rdir.glob("*.md"):
+            old.unlink()
+    for name, text in parts:
+        rdir.mkdir(exist_ok=True)
+        (rdir / name).write_text(redact(text, terms, home), encoding="utf-8")
+    print("Wrote %s/{findings.json, report.html, report.md, remediation-tasks.md}%s%s" % (
+        run, " + report-full.html/.md" if split else "", (" + remediation/ (%d files)" % len(parts)) if parts else ""))
     print("Findings: %d (%s); rejected: %d; overall risk: %s" % (
         len(findings), ", ".join("%s %d" % (s, final["summary"][s]) for s in SEVERITIES if final["summary"][s]), len(rejected), ctx["overall_risk"]))
     if args.pdf:

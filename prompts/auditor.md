@@ -79,11 +79,14 @@ ids you own at the chosen audit depth), `DEPTH` (`basis`/`standard`/`gruendlich`
    security libraries recon found; follow existing patterns), minimal, and preserving legitimate
    behavior (`preserve`), with testable `acceptance_criteria`, a `regression_test` in the
    project's test framework, `verification_commands` from recon's conventions, explicit
-   `do_not` anti-patterns from the checklist (e.g. blacklists), and optional `defense_in_depth`.
+   `do_not` anti-patterns from the checklist (e.g. blacklists), and optional `defense_in_depth`
+   (English, for the coding agent). Put the same defense-in-depth points as a top-level
+   `defense_in_depth` list in `REPORT_LANG` — that one is printed in the report.
    If the secure fix necessarily changes behavior, say so in `breaking_change_risk` and `preserve`.
    Acceptance criteria and verification must work offline inside the repo. List new files in
-   `creates`. Anything only a human can do (rotate secrets, accounts, infrastructure, decisions)
-   gets `human_action: true`; a code task that may only land after a human step gets
+   `creates`. Anything only a human can do with no code change gets `human_action: true`; a code fix that
+   also needs a person (rotate secrets, accounts, infrastructure) lists that part in
+   `human_steps` (`when: before|after`, rotation always `after` the code that accepts old and new); a code task that may only land after a human step gets
    `defer_until: "<precondition>"`. Re-read your own fix sketch: it must not reintroduce the bug.
    Check the fix against the existing tests and fixtures: if it adds a mandatory check (secret,
    CSRF, auth), the steps must include adapting the test helpers so the suite stays green.

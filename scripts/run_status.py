@@ -430,7 +430,7 @@ def cmd_hints(run):
         for q in as_list(d.get("open_questions")):
             m = re.match(r"\s*\[for\s+([A-Z][A-Z0-9]{1,7})\]\s*(.+)", str(q))
             if m:
-                hints.setdefault(m.group(1), []).append("%s (from %s)" % (m.group(2), src))
+                hints.setdefault(m.group(1), []).append("[%s] %s" % (src, m.group(2)))
         for f in as_list(d.get("facts")):
             facts.append(dict(f, source_agent=src) if isinstance(f, dict) else {"fact": str(f), "source_agent": src})
         for r in as_list(d.get("results")):
