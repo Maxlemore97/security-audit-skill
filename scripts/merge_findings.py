@@ -106,14 +106,17 @@ def same_issue(a, b, keep_separate=frozenset()):
         return False
     if a["fingerprint"] == b["fingerprint"]:
         return True
-    if not overlaps(a, b):
-        return False
-    return bool(set(a["cwe"]) & set(b["cwe"])) or a.get("check_id") == b.get("check_id")
+    # Same CWE in overlapping lines is not enough: in the clubcorner run that merged findings
+    # that needed different fixes (CFG-005/006 into FILE-E001). Those pairs are only hinted to
+    # the lead now (possible_duplicates), who decides with the full text.
+    return overlaps(a, b) and bool(a.get("check_id")) and a.get("check_id") == b.get("check_id")
 
 
 def absorb(keep, other):
     keep["modules"] = sorted(set(keep["modules"]) | set(other["modules"]))
     keep.setdefault("absorbed", []).append(other["id"])
+    # other may already hold findings (A -> B -> C); they must stay traceable to C
+    keep["absorbed"].extend(a for a in as_list(other.pop("absorbed", None)) if a not in keep["absorbed"])
     known = {(l.get("file"), l.get("start_line")) for l in keep["locations"]}
     for loc in other["locations"]:
         if (loc.get("file"), loc.get("start_line")) not in known:
@@ -122,6 +125,47 @@ def absorb(keep, other):
     keep["owasp"] = sorted(set(map(str, keep["owasp"])) | set(map(str, other["owasp"])))
     if CONFIDENCES.index(other["confidence"]) < CONFIDENCES.index(keep["confidence"]):
         keep["confidence"] = other["confidence"]
+
+
+def resolve_duplicates(findings, rejected_ids, warnings):
+    """Apply verifier `duplicate_of` verdicts; return the findings that stay.
+
+    Verifiers run in parallel and do not see each other's verdicts, so two of them can mark
+    X as duplicate of Y and Y as duplicate of X, or point at a finding a third one rejected.
+    Applied naively, both sides of such a pair vanish without a trace. Every finding therefore
+    either stays or ends up in exactly one surviving holder, and each repair is reported.
+    """
+    by_id = {f["id"]: f for f in findings}
+    for f in findings:
+        target = f.get("_dup_of")
+        if not target or target in by_id:
+            continue
+        f.pop("_dup_of")
+        why = "was rejected as false positive" if target in rejected_ids else "does not exist"
+        warnings.append("%s: duplicate_of %s, but %s %s - %s kept as its own finding" % (f["id"], target, target, why, f["id"]))
+    for f in findings:
+        path, cur = [], f
+        while cur.get("_dup_of") and cur["id"] not in path:
+            path.append(cur["id"])
+            cur = by_id[cur["_dup_of"]]
+        if cur["id"] in path:
+            cycle = path[path.index(cur["id"]):]
+            holder = cycle[0]
+            for cid in cycle[1:]:
+                if better(by_id[cid], by_id[holder]):
+                    holder = cid
+            by_id[holder].pop("_dup_of", None)
+            warnings.append("duplicate cycle %s - kept %s, merged the others into it" % (" -> ".join(cycle + [cycle[0]]), holder))
+    kept = []
+    for f in findings:
+        if not f.get("_dup_of"):
+            kept.append(f)
+            continue
+        final = f
+        while final.get("_dup_of"):
+            final = by_id[final["_dup_of"]]
+        absorb(final, f)
+    return kept
 
 
 def better(a, b):
@@ -254,14 +298,7 @@ def main():
         normalized.append(nf)
 
     # explicit duplicates from verifiers
-    by_id = {f["id"]: f for f in normalized}
-    kept = []
-    for f in normalized:
-        target = by_id.get(f.get("_dup_of", ""))
-        if target and target is not f:
-            absorb(target, f)
-        else:
-            kept.append(f)
+    kept = resolve_duplicates(normalized, {r["id"] for r in rejected}, warnings)
 
     # automatic de-duplication
     kept.sort(key=lambda x: (SEV_RANK[x["severity"]], -(x["cvss_score"] or 0)))

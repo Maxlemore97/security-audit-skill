@@ -277,16 +277,27 @@ def apply_consolidation(cands, cons, warnings):
             f["verification"] = dict(f.get("verification") or {}, verdict="false_positive",
                                      reasoning=d.get("reason", "dropped during consolidation"))
             dropped.append(f)
+    holder = {}  # absorbed id -> id that holds it now; a later merge may name an already absorbed id
+
+    def current(fid):
+        while fid in holder:
+            fid = holder[fid]
+        return fid
+
     for m in as_list(cons.get("merge")):
-        keep = by_id.get(m.get("keep"))
+        keep = by_id.get(current(m.get("keep")))
         if not keep:
             warnings.append("merge: unknown keep id %s" % m.get("keep"))
             continue
         for oid in as_list(m.get("absorb")):
-            other = by_id.pop(oid, None)
+            oid = current(oid)
+            other = by_id.pop(oid, None) if oid != keep["id"] else None
             if not other:
                 continue
+            holder[oid] = keep["id"]
             keep.setdefault("absorbed", []).append(oid)
+            # B may already hold A (A -> B -> C): without this A's id is lost and stays unmapped
+            keep["absorbed"].extend(a for a in as_list(other.get("absorbed")) if a not in keep["absorbed"])
             keep["modules"] = sorted(set(keep.get("modules", [])) | set(other.get("modules", [])))
             seen = {(l.get("file"), l.get("start_line")) for l in keep.get("locations", [])}
             for loc in other.get("locations", []):
@@ -309,6 +320,10 @@ def apply_consolidation(cands, cons, warnings):
         for k, val in (o.get("corrections") or {}).items():
             if k == "remediation" and isinstance(val, dict):
                 f["remediation"] = dict(f.get("remediation") or {}, **val)
+            elif k == "verification" and isinstance(val, dict):
+                # the verifier's reasoning is printed in the report; the lead must be able to fix it
+                # without patching raw/verify-*.json by hand
+                f["verification"] = dict(f.get("verification") or {}, **val)
             elif k in TEXT_FIELDS:
                 f[k] = val
             else:
@@ -730,6 +745,28 @@ def remap_ids(value, id_map):
         return {k: (v if k in ("id", "candidate_id", "absorbed", "check_id", "fingerprint") else remap_ids(v, id_map))
                 for k, v in value.items()}
     return value
+
+
+# "F-122 is a duplicate of F-122": after the mapping, an absorbed candidate id becomes the id of the
+# finding that holds it, so remarks about the merge point back at the finding itself.
+_SELF_PHRASE = r"(?:\(?\s*(?:(?:als |as (?:a )?)?(?:Duplikat|duplicate)(?: von| of)?|siehe|vgl\.|see|cf\.|wie|like|same as|=|->|→)\s*%s\s*\)?)"
+
+
+def drop_self_refs(f):
+    fid = f.get("id")
+    if not fid:
+        return f
+    rx = re.compile(r"\s*" + _SELF_PHRASE % re.escape(fid) + r"(?=[\s.,;:)]|$)", re.I)
+
+    def clean(v):
+        if isinstance(v, str):
+            return rx.sub("", v)
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            return {k: (x if k in ("id", "candidate_id", "absorbed", "check_id", "fingerprint") else clean(x)) for k, x in v.items()}
+        return v
+    return clean(f)
 
 
 def short_loc(loc):
@@ -1647,7 +1684,7 @@ def main():
     findings, dropped = apply_consolidation(cands, cons, warnings)
     rejected = as_list(cands.get("rejected")) + dropped
     id_map = assign_ids(findings)
-    findings = [remap_ids(f, id_map) for f in findings]
+    findings = [drop_self_refs(remap_ids(f, id_map)) for f in findings]
     for key in ("executive_summary", "overall_risk_rationale", "key_recommendations", "limitations"):
         if cons.get(key):
             cons[key] = remap_ids(cons[key], id_map)
