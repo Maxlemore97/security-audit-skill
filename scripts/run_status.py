@@ -7,6 +7,8 @@
   python3 run_status.py hints <run_dir>             collect "[for MODULE]" hints and established facts -> RUN/hints.json
   python3 run_status.py partitions <run_dir>        every code file must belong to a recon partition (exit 1 if not)
   python3 run_status.py cleanup <run_dir>           delete RUN/tmp and the source snapshot (end of the run)
+  python3 run_status.py scope <run_dir>             which files to audit (paths=, since=) -> RUN/scope.json
+  python3 run_status.py ledger <run_dir>            after a finished run: record audited files in security-audit/ledger.json
 
 init options: --snapshot head|worktree|none (default head)
               --depth basis|standard|gruendlich (default standard; aliases quick, deep)
@@ -19,6 +21,7 @@ Stdlib only.
 import datetime as dt
 import fnmatch
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -54,7 +57,7 @@ def make_snapshot(target, run, mode):
         return str(target), None, "no git repository - agents read the live tree" if code else "snapshot disabled"
     commit = out.decode().strip()
     dest = SNAP_ROOT / ("%s-%s-%s" % (target.name, run.name, commit[:12]))
-    marker = dest / ".security-audit-snapshot.json"
+    marker = dest.parent / (dest.name + ".json")  # beside, not inside: it must not show up as project file
     if marker.exists():
         return str(dest), commit, "reused existing snapshot"
     if dest.exists():
@@ -100,7 +103,7 @@ def cmd_init(target, resume=False, snapshot=None, options=None):
             shutil.rmtree(run_meta["src"])
         src, commit, note = make_snapshot(target, run, snapshot)
         code, dirty = _git(["status", "--porcelain"], Path(target).resolve())
-        run_meta.update({"src": src, "commit": commit, "snapshot": snapshot, "snapshot_note": note,
+        run_meta.update({"target": str(Path(target).resolve()), "src": src, "commit": commit, "snapshot": snapshot, "snapshot_note": note,
                          "dirty": bool(dirty.strip()) if code == 0 else None, "started": dt.datetime.now().isoformat(timespec="seconds")})
         (run / "run.json").write_text(json.dumps(run_meta, indent=2), encoding="utf-8")
     for key, val in (options or {}).items():
@@ -141,12 +144,174 @@ def _valid(path):
         return "INVALID JSON: %s" % str(exc)[:120]
 
 
+# --------------------------------------------------------------------------
+# Scope: paths= and incremental audits (since=)
+# --------------------------------------------------------------------------
+# The ledger remembers per file which content (git blob hash) was audited when and how deep.
+# Hashes instead of dates: rebases, branch switches and cherry-picks change dates but not
+# content, and a file that is byte-identical to an audited version needs no second look.
+
+DEPTH_RANK = {"basis": 1, "standard": 2, "gruendlich": 3}
+# Changes here can weaken controls far away from the changed line, so the owning modules run
+# over the whole scope instead of only the changed files.
+CORE_PATTERNS = [
+    (["*auth*", "*login*", "*session*", "*middleware*", "*security*", "*permission*", "*policy*",
+      "*polic*", "*guard*", "*acl*", "*rbac*", "*csrf*", "*cors*", "*routes*", "*router*", "*urls.py"],
+     ["AUTHN", "SESS", "AUTHZ", "WEB"]),
+    (["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "requirements*.txt", "pyproject.toml",
+      "uv.lock", "poetry.lock", "Pipfile*", "Gemfile*", "go.mod", "go.sum", "pom.xml", "build.gradle*",
+      "Cargo.toml", "Cargo.lock", "composer.json", "composer.lock", "*.csproj"], ["CFG"]),
+    ([".github/workflows/*", ".gitlab-ci.yml", "Jenkinsfile", "*Dockerfile*", "*compose*.y*ml", "*.tf",
+      "k8s/*", "helm/*", "*Caddyfile*", "*nginx*.conf", "*traefik*"], ["CFG", "INFRA"]),
+    (["*crypto*", "*cipher*", "*encrypt*", "*hash*", "*token*", "*jwt*"], ["CRYPTO", "SESS"]),
+]
+
+
+def ledger_path(target):
+    return runs_root(target) / "ledger.json"
+
+
+def catalog_hashes(run):
+    import hashlib
+    _, catalog = modules_for(Path(run))
+    return {m["id"]: hashlib.sha256(Path(m["file"]).read_bytes()).hexdigest()[:16] for m in catalog}
+
+
+def _match(path, globs):
+    name = path.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(name, g) or fnmatch.fnmatch(path.lower(), g.lower())
+               for g in globs)
+
+
+def cmd_scope(run):
+    run = Path(run)
+    meta = load_json(run / "run.json", {}, warn=False) or {}
+    target = Path(meta.get("target") or runs_root_parent(run))
+    files = as_list((load_json(run / "files.json", {}) or {}).get("files"))
+    if not files:
+        print("ERROR: RUN/files.json missing - run inventory.py with --files-out", file=sys.stderr)
+        return 1
+    paths = as_list(meta.get("paths"))
+    in_paths = [f for f in files if not paths or _in_partition(f["path"], paths)]
+    since = (meta.get("since") or "").strip()
+    depth = norm_depth(meta.get("depth"))
+    out = {"mode": "full", "since": since or None, "paths": paths or None, "depth": depth,
+           "base": None, "changed": [], "core_changed": [], "modules_full": [], "notes": []}
+    changed = None
+    if since.lower() in ("last", "letztes", "letzte", "previous"):
+        ledger = load_json(ledger_path(target), None, warn=False)
+        if not ledger:
+            out["notes"].append("no ledger from an earlier audit - full audit")
+        else:
+            max_age = int(meta.get("max_age_months") or 12)
+            cutoff = (dt.date.today() - dt.timedelta(days=30 * max_age)).isoformat()
+            led = ledger.get("files") or {}
+            changed, reasons = [], {}
+            for f in in_paths:
+                e = led.get(f["path"])
+                why = ("new" if not e else "changed" if e.get("blob") != f.get("blob")
+                       else "deeper" if DEPTH_RANK.get(e.get("depth"), 0) < DEPTH_RANK[depth]
+                       else "stale" if (e.get("date") or "") < cutoff else None)
+                if why:
+                    changed.append(f["path"])
+                    reasons[why] = reasons.get(why, 0) + 1
+            cur = catalog_hashes(run)
+            old = ledger.get("catalog") or {}
+            out["modules_full"] = sorted(m for m, h in cur.items() if old.get(m) != h)
+            out["base"] = {"run": ledger.get("last_run"), "date": ledger.get("last_date"), "commit": ledger.get("last_commit")}
+            out["reasons"] = reasons
+            out["modules_seen"] = sorted(ledger.get("modules_seen") or [])
+    elif since:
+        commit = meta.get("commit") or "HEAD"
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", since):
+            code, raw = _git(["log", "--since=" + since, "--name-only", "--format=", commit], target)
+        else:
+            code, raw = _git(["diff", "--name-only", since, commit], target)
+        if code != 0:
+            print("ERROR: git could not resolve since=%s" % since, file=sys.stderr)
+            return 1
+        touched = set(filter(None, raw.decode(errors="replace").splitlines()))
+        changed = [f["path"] for f in in_paths if f["path"] in touched]
+        out["base"] = {"since": since}
+    if changed is not None:
+        out["mode"] = "incremental"
+        out["changed"] = sorted(changed)
+        full = set(out["modules_full"])
+        for f in changed:
+            for globs, mods in CORE_PATTERNS:
+                if _match(f, globs):
+                    out["core_changed"].append(f)
+                    full |= set(mods)
+                    break
+        out["modules_full"] = sorted(full)
+    out["counts"] = {"files": len(files), "in_paths": len(in_paths),
+                     "to_audit": len(in_paths) if out["mode"] == "full" else len(out["changed"]),
+                     "unchanged": 0 if out["mode"] == "full" else len(in_paths) - len(out["changed"])}
+    out["in_paths"] = [f["path"] for f in in_paths] if paths else None
+    (run / "scope.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+    c = out["counts"]
+    print("scope: %s, depth %s%s" % (out["mode"], depth, (", paths " + ",".join(paths)) if paths else ""))
+    if out["mode"] == "incremental":
+        print("  base: %s" % json.dumps(out["base"]))
+        print("  audit %d of %d files (%d unchanged since then)%s" % (c["to_audit"], c["in_paths"], c["unchanged"],
+              (" - " + ", ".join("%s %d" % kv for kv in sorted(out.get("reasons", {}).items()))) if out.get("reasons") else ""))
+        print("  security core changed: %d file(s); modules over the whole scope: %s"
+              % (len(out["core_changed"]), ", ".join(out["modules_full"]) or "-"))
+    else:
+        print("  audit all %d files in scope" % c["in_paths"])
+    for n in out["notes"]:
+        print("  note: " + n)
+    print("Wrote %s" % (run / "scope.json"))
+    return 0
+
+
+def runs_root_parent(run):
+    # RUN = <target>/security-audit/<date>
+    return Path(run).resolve().parent.parent
+
+
+def cmd_ledger(run):
+    """Record what this finished run audited; incremental runs start from here."""
+    run = Path(run)
+    if not (run / "findings.json").exists():
+        print("ERROR: run not finished (findings.json missing) - ledger unchanged", file=sys.stderr)
+        return 1
+    meta = load_json(run / "run.json", {}, warn=False) or {}
+    target = Path(meta.get("target") or runs_root_parent(run))
+    scope = load_json(run / "scope.json", {}, warn=False) or {}
+    files = {f["path"]: f for f in as_list((load_json(run / "files.json", {}) or {}).get("files"))}
+    if meta.get("snapshot") == "worktree":
+        print("NOTE: worktree snapshot - recorded hashes include uncommitted changes")
+    audited = scope.get("changed") if scope.get("mode") == "incremental" else (scope.get("in_paths") or list(files))
+    path = ledger_path(target)
+    ledger = load_json(path, None, warn=False) or {"version": 1, "files": {}, "catalog": {}, "modules_seen": []}
+    today = dt.date.today().isoformat()
+    depth = norm_depth(meta.get("depth"))
+    for p in audited or []:
+        f = files.get(p)
+        if f and f.get("blob"):
+            ledger["files"][p] = {"blob": f["blob"], "date": today, "run": run.name, "depth": depth}
+    mods, _ = modules_for(run)
+    ran = [m["id"] for m in mods if m["applicable"]]
+    ledger["modules_seen"] = sorted(set(ledger.get("modules_seen") or []) | set(ran))
+    cur = catalog_hashes(run)
+    # a checklist version counts as applied only where the module ran over the whole scope
+    for m in ran:
+        if scope.get("mode") != "incremental" or m in set(scope.get("modules_full") or []):
+            ledger["catalog"][m] = cur.get(m)
+    ledger.update({"last_run": run.name, "last_date": today, "last_commit": meta.get("commit")})
+    path.write_text(json.dumps(ledger, indent=1), encoding="utf-8")
+    print("ledger: %d file(s) recorded, %d total -> %s" % (len(audited or []), len(ledger["files"]), path))
+    return 0
+
+
 def run_depth(run):
     return norm_depth((load_json(Path(run) / "run.json", {}, warn=False) or {}).get("depth"))
 
 
 def modules_for(run):
     depth = run_depth(run)
+    scope = load_json(run / "scope.json", {}, warn=False) or {}
     recon = load_json(run / "recon.json", {}) or {}
     inv = load_json(run / "inventory.json", {}) or {}
     target = Path(inv.get("target") or ".")
@@ -163,7 +328,14 @@ def modules_for(run):
         reason = (a or {}).get("reason", "")
         if applicable and not in_depth:
             applicable, reason = False, "no checks at depth %s" % depth
-        out.append({"id": m["id"], "title": m["title"], "file": m["file"], "checks": len(in_depth),
+        mid = m["id"]
+        if scope.get("mode") == "incremental":
+            # never audited before (new module, newly applicable) -> it has no baseline to build on
+            full = mid in set(scope.get("modules_full") or []) or mid not in set(scope.get("modules_seen") or [mid])
+            mscope = "full" if full else "changed"
+        else:
+            mscope = "full"
+        out.append({"id": m["id"], "title": m["title"], "file": m["file"], "checks": len(in_depth), "scope": mscope,
                     "check_ids": [c["id"] for c in in_depth], "checks_total": len(m["checks"]),
                     "partitioned": m.get("partitioned", True),
                     "applicable": applicable, "reason": reason})
@@ -330,6 +502,9 @@ def cmd_cleanup(run):
     if meta.get("src") and SNAP_ROOT in src.resolve().parents and src.exists():
         shutil.rmtree(src)
         removed.append(str(src))
+        marker = src.parent / (src.name + ".json")
+        if marker.exists():
+            marker.unlink()
     print("removed: " + (", ".join(removed) or "nothing"))
     stray = [p for p in run.rglob("*") if p.is_file() and p.suffix.lower() in (".sqlite", ".sqlite3", ".db", ".dump", ".bundle", ".pack")]
     if stray:
@@ -356,6 +531,10 @@ def main():
         return cmd_partitions(arg)
     if cmd == "cleanup":
         return cmd_cleanup(arg)
+    if cmd == "scope":
+        return cmd_scope(arg)
+    if cmd == "ledger":
+        return cmd_ledger(arg)
     if cmd == "check":
         return cmd_check(arg)
     if cmd == "modules":

@@ -86,6 +86,8 @@ Enums used everywhere:
 ```
 
 `recon.md` is the same content as readable Markdown (for humans and for auditors who prefer prose).
+`neighbors` (incremental runs only): `[{"path": "...", "reason": "..."}]` — unchanged files the
+auditors review together with the changed ones (see prompts/recon.md, Scope).
 `partitions` (large repos only): `[{"name": "backend", "paths": ["services/api"]}, ...]` — the
 orchestrator then runs auditors per module *and* partition.
 

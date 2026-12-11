@@ -13,6 +13,7 @@ Deterministic steps: schema sanity checks, CVSS 3.1 scoring, verifier verdicts,
 automatic de-duplication (same file + overlapping lines + same CWE/check),
 coverage aggregation. Stdlib only.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -166,6 +167,66 @@ def resolve_duplicates(findings, rejected_ids, warnings):
             final = by_id[final["_dup_of"]]
         absorb(final, f)
     return kept
+
+
+_OLD_ID_RE = re.compile(r"\bF-(\d{3})\b")
+
+
+def previous_findings(run):
+    runs = sorted(d for d in run.resolve().parent.iterdir()
+                  if d.is_dir() and d.name[:4].isdigit() and d.name < run.resolve().name and (d / "findings.json").exists())
+    return (runs[-1], load_json(runs[-1] / "findings.json", {}) or {}) if runs else (None, {})
+
+
+def carry_over(run, warnings):
+    """Incremental audit: keep earlier findings whose code nobody looked at this time.
+
+    Only files that changed (plus recon's neighbours) were audited. A finding of the previous
+    audit that lives entirely in untouched files is still open - dropping it would report it as
+    resolved. It is carried over unverified and marked as such; modules that ran over the whole
+    scope re-find or resolve their findings themselves, so theirs are not carried.
+    """
+    scope = load_json(run / "scope.json", {}, warn=False) or {}
+    if scope.get("mode") != "incremental":
+        return []
+    prev_dir, prev = previous_findings(run)
+    if not prev:
+        warnings.append("incremental audit without a previous findings.json - nothing carried over")
+        return []
+    recon = load_json(run / "recon.json", {}, warn=False) or {}
+    audited = set(scope.get("changed") or [])
+    audited |= {norm_path(n.get("path") if isinstance(n, dict) else n) for n in as_list(recon.get("neighbors"))}
+    full = set(scope.get("modules_full") or [])
+    out = []
+    for p in as_list(prev.get("findings")):
+        if p.get("status") == "resolved":
+            continue
+        files = {norm_path(l.get("file")) for l in as_list(p.get("locations")) if isinstance(l, dict)}
+        if not files or files & audited or set(as_list(p.get("modules"))) & full:
+            continue
+        old = str(p.get("id") or "")
+        f = {k: v for k, v in p.items() if k not in ("candidate_id", "status", "previous_id", "absorbed")}
+        f = _rename_old_ids(f)
+        f["id"] = "CARRY-%s" % old.split("-")[-1]
+        f.setdefault("cvss_score", None)
+        f.setdefault("confidence", "likely")
+        f["carried"] = True
+        f["carried_from"] = {"run": prev_dir.name, "id": old, "date": (prev.get("meta") or {}).get("audit_date")}
+        f.setdefault("notes", []).append("carried over from audit %s (%s): code unchanged, not re-checked" % (prev_dir.name, old))
+        out.append(f)
+    return out
+
+
+def _rename_old_ids(value):
+    # old report ids (F-012) mean something else in the new report; CARRY-012 is remapped by the
+    # renderer to the new id, or labelled with the old audit date if that finding is gone
+    if isinstance(value, str):
+        return _OLD_ID_RE.sub(r"CARRY-\1", value)
+    if isinstance(value, list):
+        return [_rename_old_ids(v) for v in value]
+    if isinstance(value, dict):
+        return {k: (v if k in ("id", "fingerprint", "check_id") else _rename_old_ids(v)) for k, v in value.items()}
+    return value
 
 
 def better(a, b):
@@ -326,6 +387,8 @@ def main():
             if (set(a["cwe"]) & set(b["cwe"]) and same_file) or similarity(a["title"], b["title"]) >= 0.6:
                 hints.append([a["id"], b["id"], "same CWE in same file" if same_file else "similar titles"])
 
+    carried = carry_over(run, warnings)
+    merged.extend(carried)
     merged.sort(key=lambda x: (SEV_RANK[x["severity"]], -(x["cvss_score"] or 0), x["id"]))
     for f in merged:
         f.pop("_dup_of", None)
@@ -347,6 +410,8 @@ def main():
     print("candidates.json: %d findings (%s), %d rejected as false positive, %d coverage entries"
           % (len(merged), ", ".join("%s %d" % (s, stats[s]) for s in SEVERITIES if stats[s]),
              len(rejected), len(coverage)))
+    if carried:
+        print("carried over from %s (files unchanged, not re-checked): %d" % (carried[0]["carried_from"]["run"], len(carried)))
     print("\nINDEX  id | severity | cvss | confidence | verdict | title | location")
     for f in merged:
         loc = primary_location(f)

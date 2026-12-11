@@ -87,13 +87,20 @@ Skill directory (SKILL): `${CLAUDE_SKILL_DIR}` — all paths below are relative 
    If `<TARGET>/.security-audit/config.json` exists, read it
    (report language, classification, excludes, accepted risks, notes for agents).
 3. `python3 <SKILL>/scripts/inventory.py <SRC> --repo <TARGET> --commit <COMMIT> --out <RUN>/inventory.json --files-out <RUN>/files.json [--exclude <glob> ...]`
-   (excludes from config). Tell the user in 3–4 lines: target, languages, size, run directory,
+   (excludes from config).
+4. `python3 <SKILL>/scripts/run_status.py scope <RUN>` → `RUN/scope.json`: `mode` full|incremental,
+   `changed` files, `core_changed`, `modules_full` (modules that must cover the whole scope because
+   their checklist changed or security-core files changed), counts. If an incremental run finds
+   no changed files, say so and stop (offer a full audit or a deeper one).
+   Tell the user in 3–4 lines: target, languages, size, run directory,
    expected number of agents, that it will take a while.
    With `resume`: run `run_status.py check <RUN>` and continue at the reported NEXT step.
 
 ## Phase 1 — Reconnaissance & threat model (1 agent)
-Spawn the recon agent: role `prompts/recon.md`, parameters TARGET, RUN, SKILL, NOTES,
-PARTITION_HINT (the inventory size class). Then:
+Spawn the recon agent: role `prompts/recon.md`, parameters TARGET, SRC, COMMIT, RUN, SKILL, NOTES,
+REPORT_LANG, PARTITION_HINT (the inventory size class), SCOPE (`RUN/scope.json`) and, for an
+incremental run, PREVIOUS_RECON (the previous run's `recon.json`): it updates that model for the
+changed files instead of starting over and lists their direct `neighbors`. Then:
 - `python3 -m json.tool <RUN>/recon.json > /dev/null` must succeed; otherwise retry once.
 - `python3 <SKILL>/scripts/run_status.py modules <RUN>` → module list with applicability.
   Apply `modules=`/`skip=`. If recon defined `partitions`, run `run_status.py partitions <RUN>`;
@@ -107,7 +114,9 @@ PARTITION_HINT (the inventory size class). Then:
 ## Phase 2 — Domain audits (1 auditor per module, parallel)
 For each applicable module spawn an auditor (role `prompts/auditor.md`) with:
 `MODULE`, `CHECKLIST` (absolute path of the module file), `CHECKS` (the module's `check_ids` from
-`run_status.py modules` — only the checks of the chosen depth), `DEPTH`, `TARGET`, `SRC`, `COMMIT`, `RUN`, `SKILL`,
+`run_status.py modules` — only the checks of the chosen depth), `DEPTH`, `SCOPE` (`RUN/scope.json`),
+`MODULE_SCOPE` (`full` or `changed`, from `run_status.py modules`), for incremental runs
+`PREVIOUS_FINDINGS` (previous run's `findings.json`), `TARGET`, `SRC`, `COMMIT`, `RUN`, `SKILL`,
 `LANG_PROFILES` (absolute paths of `reference/languages/<lang>.md` for every language recon
 listed; `_generic.md` if none fits), `FOCUS` (recon focus_hints for the module), `NOTES`.
 - Large repos (recon `partitions` non-empty): one auditor per module × partition with
@@ -174,7 +183,9 @@ candidates.json by hand — then re-merge if needed and re-render. Repeat QA onc
 than a few issues.
 
 ## Phase 6 — Hand-over to the user
-First `python3 <SKILL>/scripts/run_status.py cleanup <RUN>` (deletes `RUN/tmp` and the snapshot).
+First `python3 <SKILL>/scripts/run_status.py ledger <RUN>` (records the audited files, so the next
+run can use `seit=letztes`), then `python3 <SKILL>/scripts/run_status.py cleanup <RUN>` (deletes
+`RUN/tmp` and the snapshot).
 If it warns about possible data dumps, list them for the user; do not keep them silently.
 
 Reply (in the user's language) with:

@@ -36,6 +36,17 @@ ids you own at the chosen audit depth), `DEPTH` (`basis`/`standard`/`gruendlich`
 - No weaponized exploits. Attack scenarios describe preconditions and steps at a level a
   developer needs to understand and test the issue.
 
+## Scope (read `SCOPE` = RUN/scope.json)
+- `paths` set: enumerate sinks only in those paths. You may follow data flows outside to
+  decide exploitability; a vulnerability whose root cause lies outside the paths goes to
+  `open_questions` as `"[outside scope] ..."`, not into findings.
+- `mode: incremental` and `MODULE_SCOPE: changed`: enumerate and review the `changed` files and
+  recon's `neighbors`; read other files only to trace flows. Then take `PREVIOUS_FINDINGS` of your
+  module whose locations are in those files: still present → report it again (same title and
+  root cause, so the comparison matches it); fixed → say so in the coverage note of its check.
+  Findings in untouched files are carried over automatically — do not re-report them.
+- `MODULE_SCOPE: full`: review the whole scope as in a full audit (checklist or security core changed).
+
 ## Procedure
 1. Read completely: `CHECKLIST`, `SKILL/reference/finding-schema.md` (§2 is your output
    contract), `SKILL/reference/risk-rating.md`, `SKILL/reference/taxonomy.md` (allowed `kingdom`

@@ -46,6 +46,7 @@ L = {
         "trend": "Trend since previous audit", "no_previous": "No previous audit found - this is the baseline.",
         "critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info",
         "new": "New", "persisting": "Persisting", "resolved": "Resolved", "accepted": "Risk accepted",
+        "carried": "Carried over (code unchanged, not re-checked)", "from_audit": "from audit",
         "regressed": "Re-opened",
         "scope_method": "Scope and methodology", "scope": "Scope", "in_scope": "In scope", "out_scope": "Out of scope",
         "tech_stack": "Technology stack", "approach": "Approach", "standards": "Standards and references",
@@ -67,6 +68,10 @@ L = {
         "open_questions": "Open questions for the project team",
         "pass": "Pass", "fail": "Finding", "partial": "Partial", "na": "N/A", "not_verified": "Not verified",
         "not_assessed": "Not assessed", "out_of_depth": "Out of scope (depth)",
+        "audit_mode": "Audit mode", "mode_full": "Full audit of all files in scope",
+        "mode_incremental": "Incremental: %(to_audit)d of %(in_paths)d files audited (changed since %(base)s, plus direct neighbours); %(unchanged)d unchanged files taken from the earlier audit",
+        "mode_paths": "Limited to paths",
+        "limit_incremental": "Incremental audit: unchanged files were not re-read. Interactions with changed code were followed one step (direct callers/callees); deeper effects of a change on unchanged code can be missed. Findings in unchanged files are carried over unverified.",
         "depth": "Audit depth", "depth_basis": "Basic - P1 checks (frequently exploited, quick to find)",
         "depth_standard": "Standard - P1 and P2 checks (professional review)",
         "depth_gruendlich": "Thorough - P1 to P3 checks incl. defense in depth, plus attack chains",
@@ -153,6 +158,7 @@ L = {
         "trend": "Entwicklung seit dem letzten Audit", "no_previous": "Kein vorheriges Audit gefunden - dies ist die Baseline.",
         "critical": "Kritisch", "high": "Hoch", "medium": "Mittel", "low": "Niedrig", "info": "Info",
         "new": "Neu", "persisting": "Weiterhin offen", "resolved": "Behoben", "accepted": "Risiko akzeptiert",
+        "carried": "Übernommen (Code unverändert, nicht erneut geprüft)", "from_audit": "aus Audit vom",
         "regressed": "Wieder aufgetreten",
         "scope_method": "Umfang und Methodik", "scope": "Umfang", "in_scope": "Im Umfang", "out_scope": "Nicht im Umfang",
         "tech_stack": "Technologie-Stack", "approach": "Vorgehen", "standards": "Standards und Referenzen",
@@ -174,6 +180,10 @@ L = {
         "open_questions": "Offene Fragen an das Projektteam",
         "pass": "Erfüllt", "fail": "Befund", "partial": "Teilweise", "na": "N/A", "not_verified": "Nicht verifiziert",
         "not_assessed": "Nicht geprüft", "out_of_depth": "Nicht im Umfang (Prüftiefe)",
+        "audit_mode": "Prüfmodus", "mode_full": "Vollständiges Audit aller Dateien im Umfang",
+        "mode_incremental": "Inkrementell: %(to_audit)d von %(in_paths)d Dateien geprüft (geändert seit %(base)s, dazu direkte Nachbarn); %(unchanged)d unveränderte Dateien aus dem früheren Audit übernommen",
+        "mode_paths": "Beschränkt auf Pfade",
+        "limit_incremental": "Inkrementelles Audit: Unveränderte Dateien wurden nicht erneut gelesen. Wechselwirkungen mit geändertem Code wurden einen Schritt weit verfolgt (direkte Aufrufer und Aufgerufene); weiterreichende Folgen einer Änderung auf unveränderten Code können übersehen werden. Befunde in unveränderten Dateien sind ungeprüft übernommen.",
         "depth": "Prüftiefe", "depth_basis": "Basis - P1-Checks (häufig ausgenutzt, schnell zu finden)",
         "depth_standard": "Standard - P1- und P2-Checks (professionelles Review)",
         "depth_gruendlich": "Gründlich - P1- bis P3-Checks inkl. Defense in Depth, dazu Angriffsketten",
@@ -423,6 +433,12 @@ def compare_previous(findings, prev):
     prev_list = [p for p in as_list(prev.get("findings")) if p.get("status") != "resolved"]
     used = set()
     for f in findings:
+        if f.get("carried"):
+            # incremental run: its code was not re-audited; it is neither re-found nor resolved
+            f["status"] = "carried"
+            f["previous_id"] = (f.get("carried_from") or {}).get("id")
+            used.add(f["previous_id"])
+            continue
         match = None
         for p in prev_list:
             if p.get("id") not in used and p.get("fingerprint") == f.get("fingerprint"):
@@ -450,6 +466,7 @@ def compare_previous(findings, prev):
         "previous_counts": {s: sum(1 for p in prev_list if p.get("severity") == s) for s in SEVERITIES},
         "new": [f["id"] for f in findings if f["status"] == "new"],
         "persisting": [f["id"] for f in findings if f["status"] == "persisting"],
+        "carried": [f["id"] for f in findings if f["status"] == "carried"],
         "resolved": [{"id": p.get("id"), "title": p.get("title"), "severity": p.get("severity"),
                       "location": primary_location(p)} for p in resolved],
     }
@@ -778,6 +795,19 @@ def drop_self_refs(f):
     return clean(f)
 
 
+def label_old_ids(value, date=None):
+    """CARRY-012 left after the mapping points at a previous-audit finding that is not in this report."""
+    if isinstance(value, dict):
+        date = date or (value.get("carried_from") or {}).get("date")
+        return {k: (v if k in ("id", "candidate_id", "absorbed", "check_id", "fingerprint", "carried_from")
+                    else label_old_ids(v, date)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [label_old_ids(v, date) for v in value]
+    if isinstance(value, str) and "CARRY-" in value:
+        return re.sub(r"\bCARRY-(\d{3})\b", lambda m: "F-%s (%s %s)" % (m.group(1), t("from_audit"), date or "?"), value)
+    return value
+
+
 def short_loc(loc):
     if not loc:
         return "-"
@@ -881,6 +911,8 @@ def render_html(ctx):
         w("<p>%s: %s &middot; %s: <b>%d</b> &middot; %s: <b>%d</b> &middot; %s: <b>%d</b></p>" % (
             esc(t("audit_date")), esc(comp.get("previous_date") or "?"), esc(t("new")), len(comp["new"]),
             esc(t("persisting")), len(comp["persisting"]), esc(t("resolved")), len(comp["resolved"])))
+        if comp.get("carried"):
+            w("<p>%s: <b>%d</b></p>" % (esc(t("carried")), len(comp["carried"])))
     else:
         w("<p class=\"muted\">%s</p>" % esc(t("no_previous")))
 
@@ -891,6 +923,9 @@ def render_html(ctx):
       '<tr><th>%s</th><td>%s</td></tr></table>' % (
         esc(t("scope")), esc(t("in_scope")), md_to_html(as_list(scope.get("in")) or [meta["target"]]),
         esc(t("out_scope")), md_to_html(as_list(scope.get("out")) or ["-"]), esc(t("depth")), esc(meta["depth_text"])))
+    w('<table class="kv"><tr><th>%s</th><td>%s</td></tr>%s</table>' % (
+        esc(t("audit_mode")), esc(meta["mode_text"]),
+        ('<tr><th>%s</th><td>%s</td></tr>' % (esc(t("mode_paths")), esc(meta["paths_text"]))) if meta.get("paths_text") else ""))
     w('<h3 class="num">%s</h3>' % esc(t("tech_stack")))
     w("<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>" % (t("language"), t("files"), t("loc"), t("share")))
     for l in as_list(inv.get("languages"))[:12]:
@@ -1170,6 +1205,8 @@ def render_md(ctx):
     if comp:
         w("%s: %s · %s: **%d** · %s: **%d** · %s: **%d**\n" % (t("audit_date"), comp.get("previous_date") or "?", t("new"), len(comp["new"]),
                                                                t("persisting"), len(comp["persisting"]), t("resolved"), len(comp["resolved"])))
+        if comp.get("carried"):
+            w("%s: **%d**\n" % (t("carried"), len(comp["carried"])))
     else:
         w(t("no_previous") + "\n")
 
@@ -1177,6 +1214,7 @@ def render_md(ctx):
     scope = cons.get("scope") or {}
     w("**%s:** %s  \n**%s:** %s  \n**%s:** %s\n" % (t("in_scope"), "; ".join(as_list(scope.get("in")) or [meta["target"]]),
                                       t("out_scope"), "; ".join(as_list(scope.get("out")) or ["-"]), t("depth"), meta["depth_text"]))
+    w("**%s:** %s%s\n" % (t("audit_mode"), meta["mode_text"], ("  \n**%s:** %s" % (t("mode_paths"), meta["paths_text"])) if meta.get("paths_text") else ""))
     w("### %s\n" % t("tech_stack"))
     w("| %s | %s | %s | %s |\n|---|---:|---:|---:|" % (t("language"), t("files"), t("loc"), t("share")))
     for l in as_list(inv.get("languages"))[:12]:
@@ -1697,6 +1735,7 @@ def main():
     # mask_deep is a safety net: agents must already mask secrets, but one plaintext key in a
     # report that gets mailed around is one too many
     findings = [mask_deep(drop_self_refs(remap_ids(f, id_map))) for f in findings]
+    findings = [label_old_ids(f) for f in findings]
     for key in ("executive_summary", "overall_risk_rationale", "key_recommendations", "limitations"):
         if cons.get(key):
             cons[key] = remap_ids(cons[key], id_map)
@@ -1747,6 +1786,15 @@ def main():
         "classification": cons.get("classification") or config.get("classification") or t("classification"),
         "depth": depth, "depth_text": t("depth_" + depth),
     }
+    scope_info = load_json(run / "scope.json", {}, warn=False) or {}
+    if scope_info.get("mode") == "incremental":
+        base = scope_info.get("base") or {}
+        meta["mode_text"] = t("mode_incremental") % dict(scope_info.get("counts") or {}, base=" ".join(
+            str(x) for x in (base.get("date") or base.get("since"), ("(%s)" % str(base["commit"])[:10]) if base.get("commit") else None) if x) or "?")
+        cons["limitations"] = as_list(cons.get("limitations")) + [t("limit_incremental")]
+    else:
+        meta["mode_text"] = t("mode_full")
+    meta["paths_text"] = ", ".join(as_list(scope_info.get("paths"))) or None
     # the audit reads a snapshot of the commit; only a worktree snapshot contains uncommitted changes
     if run_meta.get("snapshot") == "worktree" or (not run_meta and git.get("dirty")):
         meta["commit"] = (meta["commit"] or "") + " (+ uncommitted changes)"
